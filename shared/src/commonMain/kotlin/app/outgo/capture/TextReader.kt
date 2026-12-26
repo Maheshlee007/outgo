@@ -35,6 +35,9 @@ object TextReader {
             "|\\b(?:debited (?:by|for|with)|paid|sent|emi of)\\s+$NUM",
     )
 
+    /** Money of other countries, as card alerts print it. */
+    internal val ABROAD = re("\\b(USD|EUR|GBP|AED|SGD|THB|MYR|LKR|NPR|JPY|AUD|CAD|CHF|SAR|QAR|OMR|KWD|HKD|IDR|VND|NZD)\\s*$NUM")
+
     private const val NAME = "([A-Za-z][A-Za-z0-9&.'@_*\\- ]{1,40}?)"
     private const val STOP_IN = "\\s+(?:on|via|using|thru|through|ref|refno|upi|for|from|successfully|is|has|was|a/c|dt|txn|rrn|at|and|with|in|today|yesterday)\\b|\\s+\\d|\\s*[,;:()\\n]|\\.(?:\\s|$)|\\s*$"
     private const val STOP = "(?=$STOP_IN)"
@@ -60,10 +63,17 @@ object TextReader {
 
         val debit = DEBIT.find(t) ?: return null
         CREDIT.find(t)?.let { if (it.range.first < debit.range.first) return null }
-        val m = AMOUNT.find(t) ?: return null
+        val m = AMOUNT.find(t) ?: return abroad(t, at, bankOf(text))
         val amount = parsePaise(m.groupValues.drop(1).first { it.isNotEmpty() }) ?: return null
         val credit = Regex("credit card", RegexOption.IGNORE_CASE).containsMatchIn(t)
         return Found(amount, Kind.SPEND, at, payee(t), bank = bankOf(text), creditCard = credit)
+    }
+
+    private fun abroad(t: String, at: Long, bank: String?): Found? {
+        val (money, sum) = ABROAD.find(t)?.destructured ?: return null
+        val number = sum.replace(",", "").let { if ('.' in it) it.trimEnd('0').trimEnd('.') else it }
+        // Bought abroad with a card that is not called a debit card: in these alerts that is a credit card.
+        return Found(0, Kind.SPEND, at, payee(t), bank = bank, creditCard = re("\\bcard\\b").containsMatchIn(t) && !re("debit card").containsMatchIn(t), abroad = "${money.uppercase()} $number")
     }
 
     private fun payee(t: String): String? {

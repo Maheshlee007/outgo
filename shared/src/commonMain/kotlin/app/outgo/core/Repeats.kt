@@ -74,7 +74,7 @@ fun billPaidBy(t: Txn, bills: List<Bill>): Bill? {
 /** The bill after it was paid on [paidAt]: on to its next date, at the new price. Null when it does not repeat. */
 fun Bill.paid(paidAt: Long, amount: Long = this.amount): Bill? {
     var next = dueAt.toDate()
-    // Paid late by more than a cycle: skip the ones that are gone.
-    do { next = nextDue(next, repeat, anchorDay) ?: return null } while (next.toEpochDays() < paidAt.toDate().toEpochDays() - 5)
+    // Paid late: dates that have gone by are covered, or it would nag about months nobody remembers.
+    do { next = nextDue(next, repeat, anchorDay) ?: return null } while (next <= paidAt.toDate())
     return copy(dueAt = next.noonMs(), lastPaidAt = paidAt, amount = amount)
 }

@@ -12,10 +12,17 @@ each payment into an expense, and asks you to confirm it with one tap. No accoun
 - **Ask or add.** Choose "Ask me first" or "Add it for me". Or let it add only the shops you trust.
 - **Paid from and paid by are separate**, so a RuPay credit card used through UPI counts on the card's bill.
 - **Credit card bills by their real dates.** Add the statement day and due day, and see each bill, its due date and your limit.
-- **Doesn't count your own money twice.** Card bill payments, cash withdrawals and savings are kept but not added to spending.
-- **Budgets, categories, search and insights**, with a month ribbon that shows every day at a glance.
-- **Dues.** Bills and subscriptions with reminders, and money lent or borrowed, with part payments.
-- **Lock, hidden amounts, light and dark, backup file, CSV.** Imports personal expenses, budget and lending from SplitTrip.
+- **Doesn't count your own money twice.** Card bills, cash withdrawals, savings and transfers between your own accounts are kept but
+  not added to spending.
+- **Notices what is missing.** When your bank's balance fell by more than the alerts explain, it says how much. It also asks about
+  double charges, and about money from someone who owes you.
+- **Finds what repeats.** Subscriptions and autopay become reminders, and a bill is ticked off when its payment is seen.
+- **Budgets that start on payday**, with what is safe to spend each day after bills, and a warning at 80%.
+- **Search in plain words** ("swiggy last month", "over 500 #goa"), change many payments at once, and rules for shops and words.
+- **Insights**: where it went, what is unusual, where the month is heading, and a ribbon that shows every day at a glance.
+- **Dues.** Bills and subscriptions with reminders, money lent or borrowed with part payments, and splitting a payment with others.
+- **What Outgo read** shows each alert and why it was or wasn't counted.
+- **Home screen widget, lock, hidden amounts, light and dark, daily backup with a password, CSV.** Imports personal expenses, budget and lending from SplitTrip.
 
 ## Install on Android
 
@@ -35,7 +42,10 @@ Read the code or build it yourself first if you are unsure; that is what the war
 **Email alerts.** Your email must be registered with the bank, and notifications must be on for those mails in your mail app.
 Several banks no longer send an SMS for payments up to ₹500, so this matters for small ones.
 
-Updates install over the old version and keep your data. Save a backup file now and then: Settings, **Save a backup**.
+**Payments are missed after a while.** Xiaomi, Oppo, Vivo, Samsung and others stop apps in the background. Settings, **Keep Outgo
+awake** shows what to change on your phone.
+
+Updates install over the old version and keep your data. Turn on **Backup every day** in Settings: your data is on this phone only.
 
 ## iPhone
 
@@ -48,13 +58,14 @@ set up by hand, so it will miss some of what the Android version does.
 - It can only record payments that something tells the phone about. A payment with no SMS, no email and no alert has to be added
   by hand: use **+**, the quick settings tile, or a long press on the app icon.
 - A credit card bill here adds up the payments Outgo has seen. Check it against the bank's bill.
-- Amounts are in rupees. Card payments in other currencies are not recorded yet.
+- Amounts are in rupees. For a purchase in another currency it asks once how many rupees it came to and works out the next ones.
 - A bank can change its wording at any time. If a payment is missed, open an issue with the message, with account and
   reference numbers removed.
 
 ## Privacy
 
-Messages are read on the phone and thrown away. Kept are the amount, name, time, account ending and reference number. The app has
+Messages are read on the phone and thrown away. Kept are the amount, name, time, account ending, balance and reference number. The one
+exception is a bank message that looks like a payment but can't be read: its words are kept for 30 days so that you can check it. The app has
 no internet permission, which you can check in App info. Android may include the app's data in your own phone backup, only when
 that backup is encrypted with your screen lock.
 

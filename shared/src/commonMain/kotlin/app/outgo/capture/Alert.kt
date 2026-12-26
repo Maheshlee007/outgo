@@ -76,7 +76,7 @@ object AlertReader {
     fun whyNot(a: Alert): Fate? {
         if (a.source == "sms" && !isBusinessSender(a.sender)) return null
         val t = if (a.source == "email") BankEmail.alertOf(a.text) ?: return null else a.text
-        if (!TextReader.AMOUNT.containsMatchIn(t)) return null
+        if (!TextReader.AMOUNT.containsMatchIn(t) && !TextReader.ABROAD.containsMatchIn(t)) return null
         return WHY.firstOrNull { it.second.containsMatchIn(t) }?.first ?: if (TextReader.DEBIT.containsMatchIn(t)) Fate.UNREAD else null
     }
 
@@ -147,4 +147,15 @@ object BankEmail {
     /** The alert without its footer, or null when no bank is named: an order confirmation is not proof of payment. */
     fun alertOf(all: String): String? =
         if (!BANK.containsMatchIn(all)) null else CARD_USED.replace(FOOTER.replaceFirst(all, ""), "spent in a transaction")
+}
+
+/**
+ * When a message was really sent. The network's time is right for one that comes late, but some senders' clocks are 12 hours or a day
+ * off, and a payment must not land on the wrong day. Rule from UPI Expense Tracker's SmsTiming.kt (GPL-3.0).
+ */
+fun believable(sent: Long, arrived: Long): Long {
+    val late = arrived - sent
+    val hour = 3_600_000L
+    fun about(h: Long) = late in h * hour - 120_000..h * hour + 120_000
+    return if (sent <= 0 || late < -60_000 || late > 48 * hour || about(12) || about(24)) arrived else sent
 }

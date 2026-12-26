@@ -1,5 +1,8 @@
 package app.outgo.ui
 
+import app.outgo.core.tagsOf
+import app.outgo.core.readSearch
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,11 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.outgo.core.clampDay
 import app.outgo.core.dueWords
 import app.outgo.core.firstOfMonth
 import app.outgo.core.plusDays
-import app.outgo.core.plusMonths
 import app.outgo.core.short
 import app.outgo.core.spent
 import app.outgo.core.within
@@ -44,27 +45,36 @@ fun ActivityScreen(s: OutgoState, w: World) {
     var account by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<Boolean?>(null) } // true: the first day, false: the last
 
+    var held by remember { mutableStateOf<Set<String>>(emptySet()) } // long press picks several
+    val asked = remember(query, today, w.startDay) { readSearch(query, today, w.month(today)) }
     val found = remember(w, query, span, from, to, account, today) {
         val list = when (span) {
             Span.ALL -> w.confirmed
             Span.WEEK -> w.confirmed.within(today.plusDays(-6), today)
-            Span.MONTH -> w.confirmed.within(today.firstOfMonth(), today)
-            Span.LAST -> today.plusMonths(-1).let { w.confirmed.within(it, it.clampDay(31)) }
+            Span.MONTH -> w.confirmed.within(w.month(today))
+            Span.LAST -> w.confirmed.within(w.month(today).previous())
             Span.PICK -> w.confirmed.within(from, to)
         }
-        list.filter { (account == null || it.accountId == account) && it.matches(query, w) }
+        list.filter { (account == null || it.accountId == account) && asked.matches(it, w.category(it.category).label, w.account(it.accountId)?.name.orEmpty()) }
     }
+    val picked = found.filter { it.id in held }
+    val tags = remember(w) { w.confirmed.flatMap { tagsOf(it.note) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(8).map { it.key } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset(), bottom = bottomInset())) {
         item {
             Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
                 Txt("Activity", Ui.t.title, modifier = Modifier.padding(vertical = 8.dp))
-                Field(query, { query = it }, "Search a name, note, category or amount")
+                Field(query, { query = it }, "Try “swiggy last month” or “over 500”")
             }
         }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(20.dp, 12.dp), Arrangement.spacedBy(8.dp)) {
                 Span.entries.forEach { x -> Chip(x.label, span == x) { span = x; picking = if (x == Span.PICK) true else null } }
+            }
+        }
+        if (tags.isNotEmpty()) item {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
+                tags.forEach { t -> val on = t in asked.tags; Chip(t, on) { query = if (on) query.replace(t, "").trim() else "$query $t".trim() } }
             }
         }
         if (w.accounts.size > 1) item {
@@ -86,23 +96,35 @@ fun ActivityScreen(s: OutgoState, w: World) {
         if (found.isEmpty()) item {
             Empty(Ico.Search, if (w.confirmed.isEmpty()) "No payments yet" else "Nothing matches", if (w.confirmed.isEmpty()) "They appear here as you spend." else "Try fewer words or a longer time.")
         } else {
-            if (query.isNotBlank() || span != Span.ALL || account != null) item {
+            if (picked.isNotEmpty()) item { Picked(picked, found, s, w, { held = it }) }
+            else if (query.isNotBlank() || span != Span.ALL || account != null) item {
                 Row(Modifier.padding(20.dp, 4.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     Txt(money(found.spent()), Ui.t.figure, modifier = Modifier.weight(1f))
                     Txt(if (found.size == 1) "1 payment" else "${found.size} payments", Ui.t.label, Ui.c.soft)
                 }
             }
-            dayList(found, s, w, today)
+            dayList(found, s, w, today, held.takeIf { it.isNotEmpty() }, { held = held + it.id }) { if (held.isEmpty()) s.sheet = Sheet.Edit(it) else held = if (it.id in held) held - it.id else held + it.id }
         }
     }
 }
 
-private fun Txn.matches(q: String, w: World): Boolean {
-    val t = q.trim().lowercase()
-    if (t.isEmpty()) return true
-    val amount = t.removePrefix("₹").replace(",", "")
-    return t in merchant.lowercase() || t in note.lowercase() || t in w.category(category).label.lowercase() ||
-        amount.all { it.isDigit() || it == '.' } && (this.amount / 100).toString().startsWith(amount.substringBefore('.'))
+/** What can be done with several payments at once. */
+@Composable
+private fun Picked(l: List<Txn>, all: List<Txn>, s: OutgoState, w: World, onHeld: (Set<String>) -> Unit) {
+    var filing by remember { mutableStateOf(false) }
+    Column(Modifier.padding(20.dp, 4.dp).glass(RoundedCornerShape(22.dp), strong = true).padding(14.dp), Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt("${l.size} chosen, ${money(l.spent())}", Ui.t.name, modifier = Modifier.weight(1f))
+            IconButton(Ico.X, "Choose none") { onHeld(emptySet()) }
+        }
+        Chips {
+            Chip("Category", filing, icon = Ico.Tag) { filing = !filing }
+            Chip("My own money", false, icon = Ico.Repeat) { s.countAs(l, Kind.TRANSFER); onHeld(emptySet()) }
+            Chip("Delete", false, icon = Ico.Trash, color = Ui.c.spend) { s.deleteAll(l); onHeld(emptySet()) }
+            if (l.size < all.size) Chip("Choose all ${all.size}", false, icon = Ico.Check) { onHeld(all.map { it.id }.toSet()) }
+        }
+        if (filing) Chips { w.categories.forEach { c -> Chip(c.label, false, icon = CATEGORY_ICONS[c.icon], color = catColor(c)) { s.categorise(l, c.id); onHeld(emptySet()) } } }
+    }
 }
 
 /** Behind the bell: payments waiting for a yes, dates that are close, and what was added without asking. */
@@ -114,15 +136,19 @@ fun InboxScreen(s: OutgoState, w: World) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset(), bottom = bottomInset())) {
         item {
             ScreenBar("Inbox", s::back) {
-                if (w.pending.size > 1) GlassButton("Add all") { w.pending.filter { it.maybeSameAs == null }.forEach { s.accept(it) } }
+                w.pending.filter { it.maybeSameAs == null && it.hint == null && it.amount > 0 }.let { sure -> if (sure.size > 1) GlassButton("Add all") { sure.forEach { s.accept(it) } } }
             }
         }
-        if (w.pending.isEmpty() && dues.isEmpty() && auto.isEmpty()) item {
+        if (w.pending.isEmpty() && w.checks.isEmpty() && dues.isEmpty() && auto.isEmpty()) item {
             Empty(Ico.Check, "All caught up", if (s.access.nothing) "Turn on SMS or app alerts in Settings and payments will land here." else "The next payment you make will show up here.")
         }
         if (w.pending.isNotEmpty()) {
             item { SectionTitle("Is this yours?", Modifier.padding(20.dp, 8.dp, 20.dp, 4.dp)) }
             items(w.pending, key = { it.id }) { PendingCard(it, s, w, Modifier.padding(20.dp, 6.dp).animateItem()) }
+        }
+        if (w.checks.isNotEmpty()) {
+            item { SectionTitle("Is this right?", Modifier.padding(20.dp, 16.dp, 20.dp, 4.dp)) }
+            items(w.checks, key = { it.id }) { PendingCard(it, s, w, Modifier.padding(20.dp, 6.dp).animateItem()) }
         }
         if (dues.isNotEmpty()) {
             item { SectionTitle("Due soon", Modifier.padding(20.dp, 16.dp, 20.dp, 4.dp)) }
@@ -138,7 +164,7 @@ fun InboxScreen(s: OutgoState, w: World) {
         if (auto.isNotEmpty()) {
             item { SectionTitle("Added for you", Modifier.padding(20.dp, 16.dp, 20.dp, 0.dp)) }
             item { Txt("Tap one to change it.", Ui.t.small, Ui.c.soft, Modifier.padding(horizontal = 20.dp)) }
-            items(auto, key = { "auto-" + it.id }) { TxnRow(it, w) { s.sheet = Sheet.Edit(it) } }
+            items(auto, key = { "auto-" + it.id }) { t -> TxnRow(t, w) { s.sheet = Sheet.Edit(t) } }
         }
     }
 }

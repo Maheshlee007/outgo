@@ -76,7 +76,14 @@ data class BackupFile(
     val wordRules: List<WordRule> = emptyList(),
 )
 
+/** Locks a backup with a password, or opens one. AES-256-GCM with a key made slowly from the password, so guessing is slow too. */
+expect fun seal(text: String, password: String): String
+/** Null when the password is wrong or the file was changed. */
+expect fun unseal(sealed: String, password: String): String?
+
 object Backup {
+    fun isSealed(text: String) = text.trimStart().startsWith("OUTGO-LOCKED-1")
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     suspend fun export(dao: OutgoDao): String = json.encodeToString(

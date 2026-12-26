@@ -1,5 +1,7 @@
 package app.outgo.ui
 
+import app.outgo.data.Keys
+import app.outgo.core.Habit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,12 +52,12 @@ import kotlinx.datetime.LocalDate
 @Composable
 fun DuesScreen(s: OutgoState, w: World) {
     val today = LocalToday.current
-    var tab by rememberSaveable { mutableStateOf(0) }
+    val tab = s.duesTab
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset(), bottom = bottomInset())) {
         item {
             Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
                 Txt("Dues", Ui.t.title, modifier = Modifier.padding(vertical = 8.dp))
-                Segmented(listOf(0 to "Cards", 1 to "Bills", 2 to "People"), tab) { tab = it }
+                Segmented(listOf(0 to "Accounts", 1 to "Bills", 2 to "People"), tab) { s.duesTab = it }
                 Spacer(Modifier.padding(2.dp))
             }
         }
@@ -66,17 +68,24 @@ fun DuesScreen(s: OutgoState, w: World) {
 private fun LazyListScope.cards(s: OutgoState, w: World, today: LocalDate) {
     val cards = w.accounts.filter { it.kind == AccountKind.CREDIT_CARD && !it.archived }
     val rest = w.accounts.filter { it.kind != AccountKind.CREDIT_CARD && !it.archived }
+    val known = rest.mapNotNull { w.balance(it) }
+    if (known.isNotEmpty()) item {
+        Column(Modifier.padding(20.dp, 2.dp, 20.dp, 10.dp)) {
+            Txt("In your accounts", Ui.t.small, Ui.c.soft)
+            Txt(money(known.sum()), Ui.t.figure, max = 1)
+        }
+    }
     if (cards.isEmpty()) item {
         Empty(Ico.CreditCard, "No credit cards yet", "Outgo adds a card by itself when its first alert arrives. Or add one now to track its bill dates.") { GlassButton("Add a card", icon = Ico.Plus) { s.sheet = Sheet.EditAccount(null) } }
     }
     items(cards, key = { it.id }) { a ->
         val st = remember(w, today) { cardStatus(a, w.confirmed, w.cardPayments, today) }
-        CardFace(st, today, Modifier.padding(20.dp, 7.dp)) { s.open(Route.Card(a.id)) }
+        CardFace(st, w.balance(a), today, Modifier.padding(20.dp, 7.dp)) { s.open(Route.Card(a.id)) }
     }
     if (rest.isNotEmpty()) item {
         SectionTitle("Other accounts", Modifier.padding(20.dp, 14.dp, 20.dp, 4.dp))
         Group(Modifier.padding(horizontal = 20.dp)) {
-            rest.forEachIndexed { i, a -> if (i > 0) Line(); RowItem(accountIcon(a.kind), a.name, a.last4?.let { "Ending $it" }) { s.sheet = Sheet.EditAccount(a) } }
+            rest.forEachIndexed { i, a -> if (i > 0) Line(); RowItem(accountIcon(a.kind), a.name, a.last4?.let { "Ending $it" }, end = { w.balance(a)?.let { Txt(money(it), Ui.t.amount) } ?: Icon(Ico.ChevronRight, null, tint = Ui.c.faint, size = 18.dp) }) { s.sheet = Sheet.EditAccount(a) } }
         }
     }
     if (w.accounts.isNotEmpty()) item { GlassButton("Add an account or card", Modifier.padding(20.dp, 14.dp).fillMaxWidth(), Ico.Plus) { s.sheet = Sheet.EditAccount(null) } }
@@ -86,7 +95,7 @@ private val CARD_TINTS = listOf(Color(0xFF3557C9), Color(0xFFB9473A), Color(0xFF
 
 /** Drawn like the card it stands for, so you find it by looks. */
 @Composable
-private fun CardFace(st: CardStatus, today: LocalDate, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun CardFace(st: CardStatus, free: Long?, today: LocalDate, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val a = st.account
     val tint = CARD_TINTS[(a.bank ?: a.name).sumOf { it.code } % CARD_TINTS.size]
     val white = Color(0xFFF6F8FF)
@@ -110,7 +119,10 @@ private fun CardFace(st: CardStatus, today: LocalDate, modifier: Modifier = Modi
             },
             Ui.t.label, if (st.billDue || st.cycle == null) Color(0xFFFFE2AE) else white, Modifier.padding(top = 8.dp), max = 1,
         )
-        a.limit?.let { limit -> Meter(st.used.toFloat() / limit, white, Modifier.padding(top = 10.dp), 5.dp) }
+        val limit = a.limit
+        // The bank's own figure when there is one: it also knows what Outgo has not seen.
+        if (limit != null) Meter((if (free != null) limit - free else st.used).toFloat() / limit, white, Modifier.padding(top = 10.dp), 5.dp)
+        else if (free != null) Txt("${money(free)} free to spend", Ui.t.small, white.copy(alpha = 0.85f), Modifier.padding(top = 4.dp), max = 1)
     }
 }
 
@@ -133,7 +145,7 @@ fun CardScreen(id: String, s: OutgoState, w: World) {
                 MainButton("Add dates", Modifier.fillMaxWidth()) { s.sheet = Sheet.EditAccount(a) }
             }
         } else item {
-            val paid = w.cardPayments.any { it.accountId == id && it.statementAt == c.statement.startMs() }
+            val paid = w.cardPayments.any { it.accountId == id && it.statementAt == c.statement.startMs() } || c == st.lastCycle && st.lastPaid
             val closed = c.statement < today
             Column(Modifier.padding(20.dp, 8.dp).glass(RoundedCornerShape(26.dp), strong = true).padding(8.dp, 8.dp, 8.dp, 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -147,10 +159,11 @@ fun CardScreen(id: String, s: OutgoState, w: World) {
                 Column(Modifier.padding(12.dp, 10.dp, 12.dp, 0.dp)) {
                     Txt(money(list.spent()), Ui.t.hero, max = 1)
                     Txt(if (paid) "Paid" else dueWords(c.due, today).replaceFirstChar { it.uppercase() } + ", ${c.due.short(today)}", Ui.t.name, if (paid) Ui.c.left else if (c.due < today) Ui.c.spend else Ui.c.due)
+                    val free = w.balance(a)
                     a.limit?.let { limit ->
-                        Meter(st.used.toFloat() / limit, Ui.c.info, Modifier.padding(top = 14.dp, bottom = 6.dp))
-                        Txt("${money((limit - st.used).coerceAtLeast(0))} of your ${money(limit)} limit is free", Ui.t.small, Ui.c.soft)
-                    }
+                        Meter((if (free != null) limit - free else st.used).toFloat() / limit, Ui.c.info, Modifier.padding(top = 14.dp, bottom = 6.dp))
+                        Txt("${money((free ?: (limit - st.used)).coerceAtLeast(0))} of your ${money(limit)} limit is free", Ui.t.small, Ui.c.soft)
+                    } ?: free?.let { Txt("${money(it)} is free to spend, by the bank's last message", Ui.t.small, Ui.c.soft, Modifier.padding(top = 8.dp)) }
                     if (closed && !paid) MainButton("Mark as paid", Modifier.padding(top = 16.dp).fillMaxWidth()) { s.cardPaid(a, c.statement) }
                     Txt("Only payments Outgo has seen are counted, so check it against the bank's bill.", Ui.t.small, Ui.c.faint, Modifier.padding(top = 12.dp))
                 }
@@ -164,9 +177,36 @@ fun CardScreen(id: String, s: OutgoState, w: World) {
 private fun every(r: Repeat) = when (r) { Repeat.ONCE -> "once"; Repeat.WEEKLY -> "every week"; Repeat.MONTHLY -> "every month"; Repeat.QUARTERLY -> "every 3 months"; Repeat.HALF_YEARLY -> "every 6 months"; Repeat.YEARLY -> "every year" }
 
 private fun LazyListScope.bills(s: OutgoState, w: World, today: LocalDate) {
-    if (w.bills.isEmpty()) item { Empty(Ico.Receipt, "No bills to remember", "Rent, electricity, EMIs, subscriptions. Outgo reminds you before each one is due.") }
+    val habits = w.habits(today)
+    if (habits.isNotEmpty()) {
+        item { SectionTitle("These seem to repeat", Modifier.padding(20.dp, 6.dp, 20.dp, 4.dp)) }
+        items(habits.take(5), key = { "h" + it.key }) { HabitRow(it, s, w, today) }
+        if (w.bills.isNotEmpty()) item { SectionTitle("Your bills", Modifier.padding(20.dp, 14.dp, 20.dp, 4.dp), w.monthly().takeIf { it > 0 }?.let { "${money(it)} a month" }) }
+    }
+    if (w.bills.isEmpty() && habits.isEmpty()) item { Empty(Ico.Receipt, "No bills to remember", "Rent, electricity, EMIs, subscriptions. Outgo reminds you before each one is due.") }
     items(w.bills, key = { it.id }) { b -> BillRow(b, s, w, today) }
     item { GlassButton("Add a bill or reminder", Modifier.padding(20.dp, 14.dp).fillMaxWidth(), Ico.Plus) { s.sheet = Sheet.EditBill(null) } }
+}
+
+/** What all bills come to in an average month. */
+private fun World.monthly(): Long = bills.sumOf { b ->
+    when (b.repeat) { Repeat.ONCE -> 0L; Repeat.WEEKLY -> b.amount * 52 / 12; Repeat.MONTHLY -> b.amount; Repeat.QUARTERLY -> b.amount / 3; Repeat.HALF_YEARLY -> b.amount / 6; Repeat.YEARLY -> b.amount / 12 }
+}
+
+@Composable
+private fun HabitRow(h: Habit, s: OutgoState, w: World, today: LocalDate) = Column(Modifier.padding(20.dp, 6.dp).glass(RoundedCornerShape(22.dp)).padding(14.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CategoryIcon(w.category(h.category))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Txt(h.merchant, Ui.t.name, max = 1)
+            Txt("Paid ${h.times} times, ${every(h.repeat)}. Next around ${h.next.short(today)}", Ui.t.small, Ui.c.soft)
+        }
+        Txt(money(h.amount), Ui.t.amount)
+    }
+    Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(10.dp)) {
+        GlassButton("It doesn't", Modifier.weight(1f)) { s.notRepeating(h) }
+        MainButton("Remind me", Modifier.weight(1f)) { s.remember(h) }
+    }
 }
 
 @Composable
@@ -178,14 +218,16 @@ private fun BillRow(b: Bill, s: OutgoState, w: World, today: LocalDate) {
             CategoryIcon(w.category(b.category))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Txt(b.name, Ui.t.name, max = 1)
-                Txt(dueWords(due, today).replaceFirstChar { it.uppercase() }, Ui.t.small, if (due < today) Ui.c.spend else if (due.toEpochDays() - today.toEpochDays() <= 3) Ui.c.due else Ui.c.soft)
+                Txt(dueWords(due, today).replaceFirstChar { it.uppercase() } + if (b.autopay) ", autopay" else "", Ui.t.small, if (due < today) Ui.c.spend else if (due.toEpochDays() - today.toEpochDays() <= 3) Ui.c.due else Ui.c.soft)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Txt(money(b.amount), Ui.t.amount)
                 Txt(every(b.repeat), Ui.t.small, Ui.c.faint)
             }
         }
-        if (!asking) GlassButton("I paid this", Modifier.padding(top = 12.dp).fillMaxWidth(), Ico.Check) { asking = true }
+        // An autopay settles itself when its alert comes; asking you to do it would be noise.
+        if (b.autopay && due >= today) Unit
+        else if (!asking) GlassButton("I paid this", Modifier.padding(top = 12.dp).fillMaxWidth(), Ico.Check) { asking = true }
         else Column(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
             // The bank's alert usually adds the expense already; adding it again would count it twice.
             Txt("Is it in your expenses already?", Ui.t.label, Ui.c.soft)
@@ -230,7 +272,7 @@ fun PersonScreen(name: String, s: OutgoState, w: World) {
                 Txt(when { net > 0 -> "$name owes you"; net < 0 -> "You owe $name"; else -> "All settled" }, Ui.t.body, Ui.c.soft)
                 Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
                     if (net > 0) GlassButton("Send a reminder", Modifier.weight(1f), Ico.MessageSquare) {
-                        s.platform.shareText("Hi $name, a small reminder about ${app.outgo.core.rupees(net)}" + (loans.firstOrNull { it.remaining(w.loanPayments) > 0 && it.note.isNotBlank() }?.let { " for ${it.note}" } ?: "") + ". Thanks!")
+                        s.platform.shareText("Hi $name, a small reminder about ${app.outgo.core.rupees(net)}" + (loans.firstOrNull { it.remaining(w.loanPayments) > 0 && it.note.isNotBlank() }?.let { " for ${it.note}" } ?: "") + "." + (w.settings[Keys.ME].orEmpty().split(',').firstOrNull { '@' in it }?.let { " My UPI id is ${it.trim()}." } ?: "") + " Thanks!")
                     }
                     GlassButton("Add another", Modifier.weight(1f), Ico.Plus) { s.sheet = Sheet.EditLoan(null, name) }
                 }

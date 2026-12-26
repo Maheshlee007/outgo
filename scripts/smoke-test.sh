@@ -38,6 +38,15 @@ step "no internet permission"
 adb install "$APK" || fail "install"
 adb shell dumpsys package $PKG | grep -E "android.permission.INTERNET" && fail "the app can reach the internet"
 
+step "an update from version 0.1.0 keeps what was saved"
+if curl -sfL -o old.apk https://github.com/Maheshlee007/outgo/releases/download/v0.1.0/outgo-v0.1.0.apk; then
+  adb uninstall $PKG >/dev/null; adb install old.apk || fail "install 0.1.0"
+  open; tap "Start without these"; tap "Add an expense"; sleep 1; adb shell input text 55; adb shell input keyevent BACK; sleep 1; tap "Add"; see "₹55"
+  adb install -r "$APK" || fail "update from 0.1.0"
+  open; see "₹55"; see "Spending by day"; shot 0-updated
+  adb uninstall $PKG >/dev/null; adb install "$APK" || fail "install again"
+else fail "could not download version 0.1.0"; fi
+
 step "first start"
 for p in RECEIVE_SMS READ_SMS POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p; done
 adb shell cmd notification allow_listener $PKG/$PKG.AlertListener
@@ -69,6 +78,7 @@ step "the same SMS read from the inbox is not a second payment"
 for p in RECEIVE_SMS READ_SMS; do adb shell pm grant $PKG android.permission.$p; done
 open; see "City Cafe"; tap "Settings"; adb shell input swipe 540 1500 540 700; sleep 1
 tap "Find past payments"; see "payment"; shot 5-found
+tap "What Outgo read"; see "Put in your inbox"; see "A one-time code"; shot 5-log; adb shell input keyevent BACK; sleep 1
 adb shell input keyevent BACK; sleep 1; see "City Cafe"; grep -qF "more waiting" $OUT/ui.xml && fail "a payment was asked about twice"
 shot 6-ask; tap "Not an expense"; see "Left out"
 

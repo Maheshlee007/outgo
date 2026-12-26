@@ -42,8 +42,8 @@ kotlin {
             implementation(project(":parser-core"))
         }
         // One bridge to the bank parsers, compiled per platform because they use java.math.
-        androidMain { kotlin.srcDir("src/bankBridge/kotlin"); dependencies { implementation(libs.sqlite.framework) } }
-        jvmMain { kotlin.srcDir("src/bankBridge/kotlin"); dependencies { implementation(libs.sqlite.bundled) } }
+        androidMain { kotlin.srcDir("src/bankBridge/kotlin"); kotlin.srcDir("src/jvmBridge/kotlin"); dependencies { implementation(libs.sqlite.framework) } }
+        jvmMain { kotlin.srcDir("src/bankBridge/kotlin"); kotlin.srcDir("src/jvmBridge/kotlin"); dependencies { implementation(libs.sqlite.bundled) } }
         if (onMac) iosMain { kotlin.srcDir("src/bankBridge/kotlin"); dependencies { implementation(libs.sqlite.bundled) } }
         jvmTest.dependencies {
             implementation(kotlin("test"))

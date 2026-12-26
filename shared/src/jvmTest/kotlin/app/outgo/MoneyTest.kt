@@ -203,6 +203,8 @@ class MoneyTest {
         assertEquals("USD 10.5" to 0L, t.abroad to t.amount)
         set(Keys.RATE + "USD", "90")
         assertEquals(945_00L, assertIs<Outcome.Asked>(take(dollars.replace("OPENAI", "NOTION"), at = T0 + 60 * MIN)).txn.amount)
+        val icici = assertIs<Outcome.Asked>(take("USD 11.80 spent using ICICI Bank Card XX7004 on 09-Sep-25 on JetBrains. Avl Limit: INR 4,94,835.00.", "JM-ICICIT-S")).txn
+        assertEquals(listOf<Any?>("USD 11.8", 1_062_00L, "JetBrains"), listOf(icici.abroad, icici.amount, icici.merchant), "the rupee limit is not the amount")
     }
 
     // ---- your own rules ----
@@ -216,7 +218,7 @@ class MoneyTest {
         assertIs<Outcome.Ignored>(take("Paid ₹90 to Zudio", "com.phonepe.app", source = "app:com.phonepe.app"))
         take("Paid ₹30 to Sri Milk Parlour", "com.phonepe.app", source = "app:com.phonepe.app")
         take("Paid ₹31 to Milkyway Travels", "com.phonepe.app", source = "app:com.phonepe.app")
-        assertEquals(listOf("groceries", "other"), all().sortedBy { it.amount }.map { it.category }, "whole words only")
+        assertEquals(listOf("groceries", "transport"), all().sortedBy { it.amount }.map { it.category }, "whole words only")
         assertEquals(listOf(Fate.NEVER, Fate.ASKED, Fate.ASKED).sorted(), fates().sorted())
     }
 
@@ -333,6 +335,23 @@ class MoneyTest {
         assertEquals(listOf("Tea" to 20_00L, "Auto" to 100_00L, "Lunch" to 1_250_50L), readSeveral("tea 20, auto 100 and lunch 1,250.50"))
         assertEquals(listOf("Milk" to 34_00L), readSeveral("₹34 for milk"))
         assertNull(readSeveral("tea 20, auto"))
+    }
+
+    @Test fun aLockedBackupOpensOnlyWithItsPassword() {
+        val sealed = app.outgo.data.seal("{\"app\":\"outgo\"} ₹", "chai 42")
+        assertTrue(app.outgo.data.Backup.isSealed(sealed) && "outgo\"" !in sealed)
+        assertEquals("{\"app\":\"outgo\"} ₹", app.outgo.data.unseal(sealed, "chai 42"))
+        assertNull(app.outgo.data.unseal(sealed, "chai 43"))
+        assertNull(app.outgo.data.unseal(sealed.dropLast(6) + "AAAAAA", "chai 42"), "a changed file")
+        assertNull(app.outgo.data.unseal("OUTGO-LOCKED-1", "chai 42"))
+    }
+
+    @Test fun whichClockToBelieve() {
+        val h = 60 * MIN
+        assertEquals(T0 - 3 * h, app.outgo.capture.believable(T0 - 3 * h, T0), "it came late")
+        assertEquals(T0, app.outgo.capture.believable(T0 - 12 * h, T0), "the sender's clock is 12 hours off")
+        assertEquals(T0, app.outgo.capture.believable(T0 + 5 * h, T0), "from the future")
+        assertEquals(T0, app.outgo.capture.believable(0, T0))
     }
 
     // ---- what people saved with version 0.1.0 ----

@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Outgo</string>
     <string name="add_expense">Add expense</string>
+    <string name="widget_about">What you spent this month, and a button to add cash</string>
 </resources>

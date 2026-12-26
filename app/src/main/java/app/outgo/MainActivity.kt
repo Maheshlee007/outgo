@@ -1,5 +1,8 @@
 package app.outgo
 
+import kotlinx.coroutines.delay
+import android.os.SystemClock
+import android.os.PowerManager
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -58,6 +61,16 @@ class MainActivity : FragmentActivity() {
     private val create = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri -> uri?.let { save(it) } }
     private val pick = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { load(it) } }
 
+    private var onFolder: ((String, String) -> Unit)? = null
+    private val folder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let {
+            contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            onFolder?.invoke(it.toString(), it.lastPathSegment.orEmpty())
+        }
+        onFolder = null
+    }
+    fun pickFolder(then: (String, String) -> Unit) { onFolder = then; folder.launch(null) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -87,6 +100,8 @@ class MainActivity : FragmentActivity() {
         when (i.action) {
             PAYMENT -> i.getStringExtra(ID)?.let { state.openPayment(it) }
             INBOX -> state.open(Route.Inbox)
+            HOME -> state.tab(Route.Home)
+            SETTINGS -> state.open(Route.Settings)
             DUES -> state.tab(Route.Dues)
             ADD -> state.sheet = Sheet.Edit(null)
         }
@@ -97,11 +112,16 @@ class MainActivity : FragmentActivity() {
         state.refreshAccess()
         AlertListener.ensureConnected(this)
         lifecycleScope.launch(Dispatchers.IO) { runCatching { SmsInbox.catchUp(app) } }
+        lifecycleScope.launch { delay(9_000); state.refreshAccess(); if (!state.access.alerts || state.access.listening) checkHealth(app) }
         if (state.world.value?.on(Keys.APP_LOCK) == true && leftAt > 0 && System.currentTimeMillis() - leftAt > 30_000) { unlocked = false; unlock() }
         leftAt = 0
     }
 
-    override fun onStop() { super.onStop(); if (!isChangingConfigurations) leftAt = System.currentTimeMillis() }
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) leftAt = System.currentTimeMillis()
+        MonthWidget.refresh(app)
+    }
     override fun onDestroy() { if (app.platform.activity === this) app.platform.activity = null; super.onDestroy() }
 
     private fun unlock() {
@@ -138,6 +158,8 @@ class MainActivity : FragmentActivity() {
         const val PAYMENT = "app.outgo.PAYMENT"
         const val INBOX = "app.outgo.INBOX"
         const val DUES = "app.outgo.DUES"
+        const val HOME = "app.outgo.HOME"
+        const val SETTINGS = "app.outgo.SETTINGS"
         const val ADD = "app.outgo.ADD"
         const val ID = "id"
         const val LOCKS = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
@@ -152,7 +174,16 @@ class AndroidPlatform(private val app: App) : Platform {
         sms = app.may(Manifest.permission.RECEIVE_SMS) && app.may(Manifest.permission.READ_SMS),
         alerts = app.packageName in NotificationManagerCompat.getEnabledListenerPackages(app),
         notify = NotificationManagerCompat.from(app).areNotificationsEnabled(),
+        awake = app.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName),
+        // Android needs a moment to connect after the app starts; that is not a fault yet.
+        listening = AlertListener.connected || SystemClock.elapsedRealtime() - started < 8_000,
     )
+    private val started = SystemClock.elapsedRealtime()
+
+    override val maker: String = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
+    override fun askBattery() = go(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+    override fun pickFolder(done: (String, String) -> Unit) { activity?.pickFolder(done) }
+    override fun backUpNow(done: (Boolean) -> Unit) { app.scope.launch { val ok = Backups.save(app); withContext(Dispatchers.Main) { done(ok) } } }
 
     override fun askSms() { if (access().sms) openAppInfo() else activity?.requestSms() }
     override fun askNotify() { if (access().notify) openAppInfo() else activity?.requestNotify() }

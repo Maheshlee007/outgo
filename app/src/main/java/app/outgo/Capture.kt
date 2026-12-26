@@ -1,5 +1,6 @@
 package app.outgo
 
+import app.outgo.capture.believable
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -37,7 +38,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (parts.isEmpty()) return
         val from = parts[0].displayOriginatingAddress ?: return
         // Long messages come in pieces, and the reference number is often in the last one.
-        val alert = Alert("sms", from, parts.joinToString("") { it.displayMessageBody.orEmpty() }, parts[0].timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis())
+        val alert = Alert("sms", from, parts.joinToString("") { it.displayMessageBody.orEmpty() }, believable(parts[0].timestampMillis, System.currentTimeMillis()), parts[0].timestampMillis)
         if (!AlertReader.isBusinessSender(from)) return
         val done = goAsync() // Android may stop the process as soon as this returns; this holds it until the payment is saved
         context.app.scope.launch {
@@ -80,7 +81,8 @@ class AlertListener : NotificationListenerService() {
     }
 
     companion object {
-        @Volatile private var connected = false
+        @Volatile var connected = false
+            private set
 
         private val APPS = setOf(
             "com.google.android.apps.nbu.paisa.user", // Google Pay
@@ -120,7 +122,7 @@ object SmsInbox {
                 while (c.moveToNext()) {
                     val from = c.getString(0) ?: continue
                     // date_sent is the time the receiver sees too, so the fingerprints of one message agree.
-                    if (AlertReader.isBusinessSender(from)) add(Alert("sms", from, c.getString(1).orEmpty(), c.getLong(3).takeIf { it > 0 } ?: c.getLong(2)))
+                    if (AlertReader.isBusinessSender(from)) add(Alert("sms", from, c.getString(1).orEmpty(), believable(c.getLong(3), c.getLong(2)), c.getLong(3).takeIf { it > 0 } ?: c.getLong(2)))
                 }
             }
         }
@@ -128,10 +130,10 @@ object SmsInbox {
     }
 
     /** On opening the app: whatever arrived while Android had it stopped. The first time only marks the starting point. */
-    suspend fun catchUp(app: App) {
+    suspend fun catchUp(app: App, tell: Boolean = false) {
         val dao = app.db.dao()
         val now = System.currentTimeMillis()
-        dao.setting(Keys.SMS_SEEN)?.toLongOrNull()?.let { read(app, it - 60_000, tell = false) }
+        dao.setting(Keys.SMS_SEEN)?.toLongOrNull()?.let { read(app, it - 60_000, tell) }
         if (app.may(android.Manifest.permission.READ_SMS)) dao.save(Setting(Keys.SMS_SEEN, now.toString()))
     }
 }

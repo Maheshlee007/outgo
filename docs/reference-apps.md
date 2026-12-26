@@ -153,4 +153,52 @@ payment takes one line.
 
 ## In Outgo
 
-STATUS_TABLE
+**Built** (file under `shared/src/commonMain/kotlin/app/outgo/` unless it says app)
+
+| Feature | Since | Where | Different from the original |
+|---|---|---|---|
+| Bank SMS, bank email, payment app alerts | 0.1 | `capture/` | Parsers from PW, the rest rewritten |
+| One payment, one entry | 0.1 | `capture/Matcher.kt` | Asks when it can't tell |
+| Ask or add, always add a shop | 0.1 | `capture/Intake.kt` | |
+| Card bills by statement date | 0.1 | `core/CardCycle.kt` | |
+| Budgets, bills, lending, lock, CSV, tile | 0.1 | | |
+| Which clock to trust | 0.2 | `capture/Alert.kt` `believable` | |
+| Own transfers: by reference, by your name or UPI id, by amount | 0.2 | `Intake.kt` `incoming`, `isMe` | Same reference both ways is certain, so it is not asked |
+| Card bill paid from a bank not counted twice | 0.2 | `Intake.kt` `after` | Asked, from ₹1,000 |
+| Money into a card marks its bill paid | 0.2 | `core/Sums.kt` `cardStatus` | |
+| Balances from messages, cash in your pocket | 0.2 | `Sums.kt` `balanceOf` | One stated balance per account and the payments since; no history table |
+| Money gone without an alert | 0.2 | `Intake.kt` `settle` | Only money going out, and as one entry to name |
+| Charged twice | 0.2 | `Intake.kt` `after` | From ₹100 |
+| Purchases in other money | 0.2 | `Intake.kt` `inRupees` | Rate learned from the rupees you enter; no internet |
+| Repaid by someone who owes you | 0.2 | `Intake.kt` `incoming` | |
+| Splitting with people | 0.2 | `ui/Upkeep.kt` `SplitSheet` | Equal or exact; your UPI id goes in the reminder |
+| What repeats, bills that settle themselves, autopay | 0.2 | `core/Repeats.kt`, `Intake.kt` `saveMandate` | |
+| Month from payday, carry over, safe to spend | 0.2 | `core/Dates.kt` `Period`, `Sums.kt` | |
+| Budget alerts at 80% and 100% | 0.2 | `core/Tips.kt`, app `Upkeep.kt` | |
+| Observations, average week | 0.2 | `core/Tips.kt`, `ui/Insights.kt` | Forecast leaves out rent-sized payments |
+| Search in plain words, #tags, bulk edit | 0.2 | `core/Search.kt`, `ui/Lists.kt` | |
+| Change earlier payments of a shop too | 0.2 | `ui/State.kt` `saveTxn` | Offered, not automatic |
+| Never record a shop, word rules | 0.2 | `ui/Upkeep.kt`, `WordRule` | Any-of words with one result, instead of PW's full rule language |
+| Several at once | 0.2 | `core/Search.kt` `readSeveral` | |
+| What Outgo read, and why not | 0.2 | `ui/Upkeep.kt` `LogScreen` | With reasons; unread bank messages kept 30 days |
+| Removed payments | 0.2 | `ui/Upkeep.kt` | |
+| Stopped catching, keep awake, maker steps | 0.2 | app `Upkeep.kt`, `ui/Upkeep.kt` | |
+| Daily backup, password | 0.2 | app `Upkeep.kt` `Backups`, `Seal.kt` | Keeps 3 and the fullest |
+| Evening or Sunday recap, widget, category on the notification | 0.2 | app `Upkeep.kt`, `Notifier.kt` | |
+
+**Not built yet, and why**
+
+| Feature | Why not | What it needs |
+|---|---|---|
+| Bank and UPI app statements (PDF) | Each layout must be tested on a real file | One statement from each bank or app, and a PDF library |
+| Refund taken off its purchase's month | A refund already lowers the category it came from, in its own month | A link between two payments |
+| One payment in two categories | Rare, and it changes every total | A table of parts |
+| Teaching it a new message by tapping words | Sharing the message does it for everyone | PW's TeachState.kt is the model |
+| Receipt photos | Storage and backup grow a lot | A folder next to the database |
+| Goals, pots, net worth history, investments, tax | Planning, not tracking | A decision that Outgo should do this |
+| Trips | Planned; `tripId` is reserved | SplitTrip's model |
+| QR code to be paid | The UPI id in the reminder does most of it | A QR encoder |
+| Names from contacts | One more permission for little | READ_CONTACTS |
+
+**Left out on purpose:** reading the screen (Accessibility), which makes payment apps refuse to run; anything that needs the internet; AI;
+badges, challenges and share cards; business profiles.

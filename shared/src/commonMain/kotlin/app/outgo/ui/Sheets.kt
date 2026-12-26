@@ -1,5 +1,6 @@
 package app.outgo.ui
 
+import app.outgo.data.Hint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -130,13 +131,15 @@ fun ColumnScope.EditSheet(given: Txn?, s: OutgoState, w: World) {
         }
     }) {
         AmountField(amount, { amount = it }, focus = isNew)
+        if (t.abroad != null) Txt("Charged ${t.abroad}. Enter the rupees your bank took; the next one is then worked out for you.", Ui.t.body, Ui.c.soft)
+        if (t.hint == Hint.GAP) Txt("${t.note}, this much left the account without an alert. It may be several payments.", Ui.t.body, Ui.c.soft)
         if (isNew) w.frequent().let { usual ->
             if (usual.isNotEmpty() && name.isEmpty()) ScrollChips {
                 usual.forEach { u -> Chip(u.merchant, false, icon = CATEGORY_ICONS[w.category(u.category).icon], color = catColor(w.category(u.category))) { name = u.merchant; category = u.category; chosen = true; account = u.accountId; channel = u.channel } }
             }
         }
         Field(name, { name = it; if (!chosen) category = w.rules[merchantKey(it)]?.category ?: guessCategory(it) }, if (found && t.merchant == Matcher.UNNAMED) "Who was this? The alert didn't say" else "Paid to")
-        Field(note, { note = it }, "Note or description", lines = 3)
+        Field(note, { note = it }, "Note or description. #words become tags", lines = 3)
         Column {
             Label("Category")
             Chips {
@@ -162,7 +165,7 @@ fun ColumnScope.EditSheet(given: Txn?, s: OutgoState, w: World) {
             if (picking) DayPicker(at.toDate(), { at = it.at(at.toTime()); picking = false }, today = today, future = false)
         }
         if (!more) Row(Modifier.clip(RoundedCornerShape(12.dp)).tap { more = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt(if (isNew) "Refund, money in, or not spending?" else "More: refund, not spending, someone owes me", Ui.t.label, Ui.c.info)
+            Txt(if (isNew) "Refund, money in, or not spending?" else "More: refund, money in, not spending", Ui.t.label, Ui.c.info)
         }
         if (more) Column {
             Label("Counts as")
@@ -171,16 +174,27 @@ fun ColumnScope.EditSheet(given: Txn?, s: OutgoState, w: World) {
             }
             if (kind == Kind.TRANSFER) Txt("Card bills, cash withdrawals and savings. Kept here but never added to what you spent.", Ui.t.small, Ui.c.soft, Modifier.padding(top = 8.dp))
         }
-        if (more && kind == Kind.SPEND && !isNew) GlassButton("Someone owes me for this", Modifier.fillMaxWidth(), Ico.HandCoins) { s.sheet = Sheet.EditLoan(null, fromTxn = built()) }
+        if (kind == Kind.SPEND && !isNew && paise != null) {
+            if (t.othersShare == 0L) GlassButton("Split with others", Modifier.fillMaxWidth(), Ico.Users) { s.sheet = Sheet.Split(built()) }
+            else Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt("Others owe you ${money(t.othersShare)} of this. It is under Dues, People.", Ui.t.body, Ui.c.soft, Modifier.weight(1f))
+                GlassButton("All mine") { s.saveTxn(built().copy(othersShare = 0)) }
+            }
+        }
+        if (isNew) GlassButton("Several at once", Modifier.fillMaxWidth(), Ico.Plus) { s.sheet = Sheet.Several }
         if (found) {
-            if (t.merchant != Matcher.UNNAMED) Group { Toggle("Always add ${t.merchant}", "Next time, don't ask.", always) { always = !always } }
+            if (t.merchant != Matcher.UNNAMED) Group {
+                Toggle("Always add ${t.merchant}", "Next time, don't ask.", always) { always = !always }
+                Line()
+                RowItem(Ico.X, "Never record ${t.merchant}", "Not this one, and none after it") { s.never(t) }
+            }
             Txt("Seen in " + sourceNames(t.sources) + (t.ref?.let { ". Reference $it" } ?: ""), Ui.t.small, Ui.c.faint)
         }
     }
 }
 
 private fun sourceNames(csv: String): String {
-    val names = csv.split(',').map { when { it == "sms" -> "a bank SMS"; it == "email" -> "an email"; else -> "an app alert" } }.distinct()
+    val names = csv.split(',').map { when { it == "sms" -> "a bank SMS"; it == "email" -> "an email"; it == "balance" -> "your bank balance"; else -> "an app alert" } }.distinct()
     return if (names.size < 2) names.first() else names.dropLast(1).joinToString(", ") + " and " + names.last()
 }
 
@@ -216,19 +230,25 @@ fun ColumnScope.AccountSheet(given: Account?, s: OutgoState) {
     var statement by remember(a.id) { mutableStateOf(a.statementDay?.toString().orEmpty()) }
     var due by remember(a.id) { mutableStateOf(a.dueDay?.toString().orEmpty()) }
     var limit by remember(a.id) { mutableStateOf(plain(a.limit ?: 0)) }
+    var balance by remember(a.id) { mutableStateOf("") }
     fun day(x: String) = x.toIntOrNull()?.takeIf { it in 1..31 }
     val card = kind == AccountKind.CREDIT_CARD
     val datesOk = !card || statement.isEmpty() && due.isEmpty() || day(statement) != null && day(due) != null && day(statement) != day(due)
     SheetBody({
         if (given != null) IconButton(Ico.Trash, "Remove") { s.deleteAccount(a) }
         MainButton("Save", Modifier.weight(1f), name.isNotBlank() && datesOk && last4.length in setOf(0, 3, 4)) {
-            s.saveAccount(a.copy(name = name.trim(), kind = kind, last4 = last4.ifEmpty { null }, statementDay = if (card) day(statement) else null, dueDay = if (card) day(due) else null, limit = if (card) parsePaise(limit) else null))
+            val counted = if (card) null else parsePaise(balance)
+            s.saveAccount(a.copy(balance = counted ?: a.balance, balanceAt = if (counted != null) nowMs() else a.balanceAt, name = name.trim(), kind = kind, last4 = last4.ifEmpty { null }, statementDay = if (card) day(statement) else null, dueDay = if (card) day(due) else null, limit = if (card) parsePaise(limit) else null))
         }
     }) {
         Txt(if (given == null) "Add an account or card" else "Edit", Ui.t.title)
         ScrollChips { listOf(AccountKind.CREDIT_CARD to "Credit card", AccountKind.BANK to "Bank", AccountKind.CASH to "Cash", AccountKind.WALLET to "Wallet").forEach { (k, l) -> Chip(l, kind == k, icon = accountIcon(k)) { kind = k } } }
         Field(name, { name = it }, "Name")
         if (kind == AccountKind.BANK || card) Field(last4, { if (it.length <= 4 && it.all(Char::isDigit)) last4 = it }, "Last 4 digits, so alerts are matched to it", keyboard = KeyboardType.Number)
+        if (!card) {
+            Field(balance, { balance = it }, a.balance?.let { "Correct what is in it now" } ?: "What is in it now, if you want to follow it", keyboard = KeyboardType.Decimal, prefix = "₹")
+            Txt(if (kind == AccountKind.CASH) "Cash withdrawals fill it and cash expenses empty it." else "Your bank's messages keep it right after that.", Ui.t.small, Ui.c.soft)
+        }
         if (card) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field(statement, { if (it.length <= 2 && it.all(Char::isDigit)) statement = it }, "Statement day", Modifier.weight(1f), KeyboardType.Number)
@@ -265,7 +285,7 @@ fun ColumnScope.BillSheet(given: Bill?, s: OutgoState, w: World) {
             GlassButton("Due ${due.friendly(today)}", icon = Ico.Calendar) { picking = !picking }
             if (picking) DayPicker(due, { due = it; picking = false }, today = today)
         }
-        Column { Label("Repeats"); ScrollChips { listOf(Repeat.MONTHLY to "Every month", Repeat.WEEKLY to "Every week", Repeat.YEARLY to "Every year", Repeat.ONCE to "Once").forEach { (r, l) -> Chip(l, repeat == r) { repeat = r } } } }
+        Column { Label("Repeats"); ScrollChips { listOf(Repeat.MONTHLY to "Every month", Repeat.WEEKLY to "Every week", Repeat.QUARTERLY to "Every 3 months", Repeat.HALF_YEARLY to "Every 6 months", Repeat.YEARLY to "Every year", Repeat.ONCE to "Once").forEach { (r, l) -> Chip(l, repeat == r) { repeat = r } } } }
         Column { Label("Remind me"); ScrollChips { listOf(0 to "On the day", 1 to "A day before", 3 to "3 days before", 7 to "A week before").forEach { (n, l) -> Chip(l, before == n) { before = n } } } }
         Column { Label("Category"); ScrollChips { w.categories.forEach { c -> Chip(c.label, category == c.id, icon = CATEGORY_ICONS[c.icon], color = catColor(c)) { category = c.id } } } }
     }
@@ -274,8 +294,7 @@ fun ColumnScope.BillSheet(given: Bill?, s: OutgoState, w: World) {
 @Composable
 fun ColumnScope.LoanSheet(sheet: Sheet.EditLoan, s: OutgoState, w: World) {
     val today = LocalToday.current
-    val from = sheet.fromTxn
-    val l = remember(sheet) { sheet.loan ?: Loan(OutgoState.newId(), sheet.person, LoanDirection.LENT, from?.amount ?: 0, from?.at ?: nowMs(), note = from?.merchant.orEmpty()) }
+    val l = remember(sheet) { sheet.loan ?: Loan(OutgoState.newId(), sheet.person, LoanDirection.LENT, 0, nowMs()) }
     var person by remember(l.id) { mutableStateOf(l.person) }
     var amount by remember(l.id) { mutableStateOf(plain(l.amount)) }
     var direction by remember(l.id) { mutableStateOf(l.direction) }
@@ -286,14 +305,12 @@ fun ColumnScope.LoanSheet(sheet: Sheet.EditLoan, s: OutgoState, w: World) {
     SheetBody({
         if (sheet.loan != null) IconButton(Ico.Trash, "Delete") { s.deleteLoan(l) }
         MainButton("Save", Modifier.weight(1f), person.isNotBlank() && paise != null) {
-            if (from != null) s.saveTxn(from)
             s.saveLoan(l.copy(person = person.trim(), amount = paise!!, direction = direction, note = note.trim(), dueAt = due?.noonMs()))
         }
     }) {
-        Txt(if (from != null) "Who owes you for ${from.merchant}?" else if (sheet.loan == null) "Lent or borrowed" else "Edit", Ui.t.title)
-        if (from == null) Segmented(listOf(LoanDirection.LENT to "They owe me", LoanDirection.BORROWED to "I owe them"), direction) { direction = it }
+        Txt(if (sheet.loan == null) "Lent or borrowed" else "Edit", Ui.t.title)
+        Segmented(listOf(LoanDirection.LENT to "They owe me", LoanDirection.BORROWED to "I owe them"), direction) { direction = it }
         AmountField(amount, { amount = it }, focus = false)
-        if (from != null) Txt("Change the amount if they only owe part of it.", Ui.t.small, Ui.c.soft)
         Field(person, { person = it }, "Name")
         w.loans.map { it.person }.distinct().filter { it != person }.take(8).let { known -> if (known.isNotEmpty()) ScrollChips { known.forEach { p -> Chip(p, false, icon = Ico.User) { person = p } } } }
         Field(note, { note = it }, "What for?")
@@ -333,7 +350,8 @@ fun ColumnScope.BudgetSheet(s: OutgoState, w: World) {
     }) {
         Txt("Monthly budget", Ui.t.title)
         AmountField(whole, { whole = it }, focus = false)
-        Txt("Leave it empty for no budget. You can also set one for a single category.", Ui.t.small, Ui.c.soft)
+        Txt("Leave it empty for no budget. You can also set one for a single category. Outgo tells you at 80% and when it is used up.", Ui.t.small, Ui.c.soft)
+        Group { Toggle("Carry over what is left", "Money you didn't spend moves to the next month. Overspending does too.", w.on(app.outgo.data.Keys.CARRY_OVER)) { s.toggle(app.outgo.data.Keys.CARRY_OVER) } }
         w.categories.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CategoryIcon(c, 38.dp)

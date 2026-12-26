@@ -1,5 +1,12 @@
 package app.outgo
 
+import app.outgo.data.WordRule
+import app.outgo.data.SeenAlert
+import app.outgo.data.MerchantRule
+import app.outgo.data.Hint
+import app.outgo.data.Fate
+import app.outgo.core.plusMonths
+import app.outgo.core.clampDay
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
@@ -55,7 +62,11 @@ private class Pretend(private val a: Access) : Platform {
     override fun installedApps() = listOf("a" to "Jupiter", "b" to "Rapido")
     override fun canLock() = true
     override fun shareText(text: String) {}
-    override val version = "0.1.0"
+    override val version = "0.2.0"
+    override val maker = "xiaomi redmi"
+    override fun askBattery() {}
+    override fun pickFolder(done: (String, String) -> Unit) {}
+    override fun backUpNow(done: (Boolean) -> Unit) {}
 }
 
 /** Draws every screen with made-up data. A screen that crashes fails the test; the pictures are for looking at. */
@@ -93,13 +104,36 @@ class Screens {
         dao.save(Loan("l2", "Anita", LoanDirection.BORROWED, 1_200_00, today.plusDays(-4).noonMs(), note = "Dinner"))
         dao.save(Loan("l3", "Kiran", LoanDirection.LENT, 450_00, today.plusDays(-9).noonMs(), note = "Cab"))
         dao.save(Setting(Keys.WELCOMED, "1"))
+        // What version 0.2 looks at: balances, questions, repeats, rules, the log.
+        dao.save(dao.accountList().first { it.id == "hdfc" }.copy(balance = 42_310_00, balanceAt = today.plusDays(-1).startMs()))
+        dao.save(dao.accountList().first { it.id == "yes" }.copy(balance = 86_500_00, balanceAt = today.plusDays(-1).startMs()))
+        dao.save(dao.accountList().first { it.id == "cash" }.copy(balance = 1_200_00, balanceAt = today.plusDays(-1).startMs()))
+        for (m in 0..3) dao.save(Txn("spot$m", 119_00, "Spotify", today.plusMonths(-m).clampDay(12).noonMs(), category = "subscriptions", accountId = "card", sources = "sms"))
+        dao.save(Txn("own", 5_000_00, "Arun Kumar", today.plusDays(-1).noonMs(), accountId = "hdfc", hint = Hint.OWN, sources = "sms"))
+        dao.save(Txn("twice", 799_00, "Zudio", today.plusDays(-1).noonMs() + 240_000, category = "shopping", accountId = "card", hint = Hint.DOUBLE, sources = "sms"))
+        dao.save(Txn("dinner", 2_400_00, "Barbeque Nation", today.plusDays(-2).noonMs(), category = "food", accountId = "card", othersShare = 1_800_00, note = "Team lunch #office", sources = "sms"))
+        dao.save(Txn("gone", 480_00, "Rapido", today.plusDays(-3).noonMs(), status = Status.DISMISSED, category = "transport", accountId = "hdfc", sources = "sms"))
+        dao.save(WordRule("w1", "milk, curd, paneer", category = "groceries")); dao.save(WordRule("w2", "rd instalment", kind = Kind.TRANSFER))
+        dao.save(MerchantRule("swiggy", "food", alwaysAdd = true)); dao.save(MerchantRule("dream11", "fun", ignore = true))
+        listOf(Fate.ASKED to "Swiggy", Fate.JOINED to "Swiggy", Fate.CODE to null, Fate.FAILED to null, Fate.LATER to null, Fate.AUTOPAY to "Netflix").forEachIndexed { i, (f, who) ->
+            dao.save(SeenAlert("a$i", today.startMs() + (14 - i) * 3_600_000L, if (i == 1) "app:x" else "sms", "VM-HDFCBK", f, if (who != null) 250_00 else null, who))
+        }
+        dao.save(SeenAlert("u", today.startMs() + 3_600_000L, "sms", "VM-NEWBNK", Fate.UNREAD, text = "Rs 300 debited for ACH-DR-LIC PREM 0098 dt 26/12"))
     }
 
-    private fun shoot(name: String, theme: String = "dark", access: Access = Access(true, true, true), filled: Boolean = true, welcomed: Boolean = true, height: Int = 860, scale: Float = 1f, go: suspend OutgoState.() -> Unit = {}) {
+    private suspend fun ask(db: OutgoDb) {
+        val dao = db.dao()
+        dao.save(Txn("gap", 430_00, Matcher.UNNAMED, today.noonMs(), status = Status.PENDING, accountId = "hdfc", hint = Hint.GAP, note = "Between 24 Dec and 26 Dec", sources = "balance"))
+        dao.save(Txn("back", 500_00, "Ravi Kumar", today.noonMs() - 1, kind = Kind.INCOME, status = Status.PENDING, accountId = "hdfc", hint = Hint.REPAID, loanId = "l1", sources = "sms"))
+        dao.save(Txn("usd", 0, "Openai", today.noonMs() - 2, status = Status.PENDING, category = "subscriptions", accountId = "card", abroad = "USD 20", sources = "sms"))
+    }
+
+    private fun shoot(name: String, theme: String = "dark", access: Access = Access(true, true, true), filled: Boolean = true, welcomed: Boolean = true, height: Int = 860, scale: Float = 1f, more: suspend (OutgoDb) -> Unit = {}, go: suspend OutgoState.() -> Unit = {}) {
         val db = Room.inMemoryDatabaseBuilder<OutgoDb>().setDriver(BundledSQLiteDriver()).build()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             if (filled) fill(db)
+            runBlocking { more(db) }
             runBlocking { db.dao().save(Setting(Keys.THEME, theme)); db.dao().save(Setting(Keys.WELCOMED, if (welcomed) "1" else "0")) }
             val s = OutgoState(db, scope, Pretend(access))
             runBlocking { s.world.first { it != null }; s.go() }
@@ -137,5 +171,17 @@ class Screens {
     @Test fun loan() = shoot("16-loan") { sheet = Sheet.EditLoan(null) }
     @Test fun welcome() = shoot("17-welcome", welcomed = false, filled = false, access = Access())
     @Test fun bigText() = shoot("18-big-text", scale = 1.5f)
+    @Test fun questions() = shoot("20-questions", height = 1700, more = { ask(it) }) { open(Route.Inbox) }
+    @Test fun bills() = shoot("21-bills", height = 1100) { tab(Route.Dues); duesTab = 1 }
+    @Test fun rules() = shoot("22-rules") { open(Route.Rules) }
+    @Test fun log() = shoot("23-log", height = 1000) { open(Route.Log) }
+    @Test fun removed() = shoot("24-removed") { open(Route.Removed) }
+    @Test fun split() = shoot("25-split") { sheet = Sheet.Split(world.value!!.confirmed.first { it.id == "dinner" }) }
+    @Test fun several() = shoot("26-several") { sheet = Sheet.Several }
+    @Test fun rule() = shoot("27-rule", "light", height = 1000) { sheet = Sheet.EditRule(world.value!!.wordRules[0]) }
+    @Test fun keepRunning() = shoot("28-keep-running", access = Access(true, true, true, awake = false)) { sheet = Sheet.KeepRunning }
+    @Test fun dailyBackup() = shoot("29-daily-backup") { sheet = Sheet.DailyBackup }
+    @Test fun payday() = shoot("30-payday-month", more = { it.dao().save(Setting(Keys.MONTH_START, "25")) })
+    @Test fun monthStart() = shoot("31-month-start") { sheet = Sheet.MonthStart }
     @Test fun insightsLight() = shoot("19-insights-light", "light") { tab(Route.Insights) }
 }

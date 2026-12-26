@@ -1,5 +1,12 @@
 package app.outgo.ui
 
+import app.outgo.data.AccountKind
+import app.outgo.core.tipsFor
+import app.outgo.core.cardStatus
+import app.outgo.core.byWeekday
+import app.outgo.core.Tip
+import app.outgo.core.Period
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -50,26 +57,27 @@ import kotlin.math.abs
 @Composable
 fun InsightsScreen(s: OutgoState, w: World) {
     val today = LocalToday.current
-    var month by remember { mutableStateOf(today.firstOfMonth()) }
+    var month by remember(w.startDay) { mutableStateOf(w.month(today)) }
     var open by remember(month) { mutableStateOf<String?>(null) }
-    val txns = remember(w, month) { w.confirmed.within(month, month.clampDay(31)) }
+    val txns = remember(w, month) { w.confirmed.within(month) }
     val parts = remember(txns) { txns.byCategory() }
     val total = txns.spent()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset(), bottom = bottomInset())) {
         item {
-            Row(Modifier.padding(start = 20.dp, end = if (month < today.firstOfMonth()) 8.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 20.dp, end = if (month.end < today) 8.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Txt("Insights", Ui.t.title, modifier = Modifier.weight(1f))
                 MonthSwitch(month, today) { month = it }
             }
         }
-        if (parts.isEmpty()) { item { Empty(Ico.ChartPie, "Nothing spent in ${month.monthName}", "Spend something and see where it goes.") }; return@LazyColumn }
+        if (parts.isEmpty()) { item { Empty(Ico.ChartPie, "Nothing spent in ${month.name(today)}", "Spend something and see where it goes.") }; return@LazyColumn }
         item { Ring(parts, total, w, Modifier.padding(20.dp, 14.dp)) }
         item { Compare(month, today, total, w) }
+        item { Tips(month, today, s, w) }
         item { SectionTitle("Where it went", Modifier.padding(20.dp, 12.dp, 20.dp, 4.dp)) }
         parts.forEach { (id, sum) ->
             item(key = "cat-$id") {
                 val c = w.category(id)
-                val budget = w.budgets[id]
+                val budget = w.budget(id, month)
                 Column(Modifier.fillMaxWidth().tap(if (open == id) "Hide payments" else "Show payments") { open = if (open == id) null else id }.padding(20.dp, 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CategoryIcon(c)
@@ -88,6 +96,7 @@ fun InsightsScreen(s: OutgoState, w: World) {
             if (open == id) dayList(txns.filter { it.category == id }, s, w, today)
         }
         item { Months(month, w) { month = it } }
+        item { Weekdays(today, w) }
         item { TopShops(txns, s, w) }
     }
 }
@@ -125,26 +134,27 @@ private fun Ring(parts: List<Pair<String, Long>>, total: Long, w: World, modifie
 
 /** Compares with the same days of the month before: on the 5th, a whole last month says nothing. */
 @Composable
-private fun Compare(month: LocalDate, today: LocalDate, total: Long, w: World) {
-    val prev = month.plusMonths(-1)
-    val now = month == today.firstOfMonth()
-    val before = w.confirmed.within(prev, if (now) prev.clampDay(today.day) else prev.clampDay(31)).spent()
+private fun Compare(month: Period, today: LocalDate, total: Long, w: World) {
+    val prev = month.previous()
+    val name = if (month.startDay == 1) prev.name(today) else "the month before"
+    val now = today in month
+    val before = w.confirmed.within(month.previousUntil(today)).spent()
     if (before <= 0) return
     val diff = total - before
-    val soFar = if (now && today.day < today.daysInMonth()) " so far" else ""
+    val soFar = if (now && today < month.end) " so far" else ""
     val same = abs(diff) * 100 < before * 3
     Row(Modifier.padding(20.dp, 4.dp).fillMaxWidth().glass().padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Icon(if (same) Ico.Same else if (diff > 0) Ico.TrendingUp else Ico.ArrowDownLeft, null, tint = if (same) Ui.c.info else if (diff > 0) Ui.c.spend else Ui.c.left)
         Txt(
-            if (same) "About the same as ${prev.monthName}$soFar" else "${money(abs(diff))} ${if (diff > 0) "more" else "less"} than in ${prev.monthName}$soFar",
+            if (same) "About the same as $name$soFar" else "${money(abs(diff))} ${if (diff > 0) "more" else "less"} than in $name$soFar",
             Ui.t.name,
         )
     }
 }
 
 @Composable
-private fun Months(month: LocalDate, w: World, onPick: (LocalDate) -> Unit) {
-    val list = remember(w, month) { (5 downTo 0).map { back -> month.plusMonths(-back).let { it to w.confirmed.within(it, it.clampDay(31)).spent().coerceAtLeast(0) } } }
+private fun Months(month: Period, w: World, onPick: (Period) -> Unit) {
+    val list = remember(w, month) { generateSequence(month) { it.previous() }.take(6).toList().reversed().map { it to w.confirmed.within(it).spent().coerceAtLeast(0) } }
     if (list.count { it.second > 0 } < 2) return
     val top = list.maxOf { it.second }.coerceAtLeast(1)
     val hidden = w.on(Keys.HIDE_AMOUNTS)
@@ -154,10 +164,68 @@ private fun Months(month: LocalDate, w: World, onPick: (LocalDate) -> Unit) {
             list.forEach { (m, v) ->
                 val on = m == month
                 val color = if (on) Ui.c.spend else Ui.c.info.copy(alpha = 0.45f)
-                Column(Modifier.weight(1f).tap("Show ${m.monthName}") { onPick(m) }, Arrangement.Bottom, Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).tap("Show ${m.shortName()}") { onPick(m) }, Arrangement.Bottom, Alignment.CenterHorizontally) {
                     Txt(if (hidden) "••" else rupeesShort(v), Ui.t.small, if (on) Ui.c.text else Ui.c.soft, max = 1)
                     Canvas(Modifier.padding(top = 4.dp).fillMaxWidth().height((112 * v.toFloat() / top).coerceAtLeast(6f).dp)) { drawRoundRect(color, cornerRadius = CornerRadius(12.dp.toPx())) }
-                    Txt(m.monthName.take(3), Ui.t.small, if (on) Ui.c.text else Ui.c.faint, Modifier.padding(top = 4.dp))
+                    Txt(m.shortName(), Ui.t.small, if (on) Ui.c.text else Ui.c.faint, Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+    }
+}
+
+/** At most three things worth knowing, in whole sentences. */
+@Composable
+private fun Tips(month: Period, today: LocalDate, s: OutgoState, w: World) {
+    val tips = remember(w, month, today) {
+        val cards = w.accounts.filter { it.kind == AccountKind.CREDIT_CARD && !it.archived }.map { cardStatus(it, w.confirmed, w.cardPayments, today) }
+        tipsFor(month, today, w.confirmed, w.budget("", month), cards).take(3)
+    }
+    if (tips.isEmpty()) return
+    Group(Modifier.padding(20.dp, 6.dp)) {
+        tips.forEachIndexed { i, t ->
+            if (i > 0) Line()
+            val (icon, color, words) = tipWords(t, w)
+            val open = (t as? Tip.Big)?.let { b -> Modifier.tap("Show it") { s.sheet = Sheet.Edit(b.txn) } } ?: Modifier
+            Row(open.fillMaxWidth().padding(16.dp, 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Icon(icon, null, tint = color)
+                Txt(words, Ui.t.body)
+            }
+        }
+    }
+}
+
+@Composable
+private fun tipWords(t: Tip, w: World): Triple<ImageVector, Color, String> = when (t) {
+    is Tip.Heading -> {
+        val over = t.budget != null && t.total > t.budget
+        Triple(Ico.TrendingUp, if (over) Ui.c.spend else Ui.c.info, "At this pace the month ends at about ${money(t.total / 100_00 * 100_00)}" + if (over) ", ${money((t.total - t.budget!!) / 100_00 * 100_00)} over budget." else ".")
+    }
+    is Tip.Jump -> Triple(CATEGORY_ICONS[w.category(t.category).icon] ?: Ico.Shapes, Ui.c.spend, "${w.category(t.category).label} is at ${money(t.now)}. By now it is usually about ${money(t.usual / 100 * 100)}.")
+    is Tip.Big -> Triple(Ico.CircleAlert, Ui.c.due, "${money(t.txn.spent)} to ${t.txn.merchant} is well above the ${money(t.usual / 100 * 100)} you usually pay for ${w.category(t.txn.category).label.lowercase()}.")
+    is Tip.CardUse -> Triple(Ico.CreditCard, if (t.percent >= 90) Ui.c.spend else Ui.c.due, "${t.name} is at ${t.percent}% of its limit.")
+    is Tip.Kept -> if (t.percent >= 0) Triple(Ico.Wallet, Ui.c.left, "You kept ${t.percent}% of what came in.") else Triple(Ico.Wallet, Ui.c.spend, "You spent more than came in.")
+    is Tip.QuietDays -> Triple(Ico.Check, Ui.c.left, "${t.days} days without spending anything.")
+}
+
+/** What a Monday costs, and a Saturday. */
+@Composable
+private fun Weekdays(today: LocalDate, w: World) {
+    val days = remember(w, today) { byWeekday(w.confirmed, today) }
+    if (days.count { it > 0 } < 4) return
+    val top = days.max()
+    val names = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    val hidden = w.on(Keys.HIDE_AMOUNTS)
+    Column(Modifier.padding(20.dp, 18.dp, 20.dp, 0.dp)) {
+        SectionTitle("An average week")
+        Row(Modifier.fillMaxWidth().height(130.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
+            days.forEachIndexed { i, v ->
+                val on = v == top
+                val color = if (on) Ui.c.due else Ui.c.info.copy(alpha = 0.45f)
+                Column(Modifier.weight(1f), Arrangement.Bottom, Alignment.CenterHorizontally) {
+                    Txt(if (hidden) "••" else rupeesShort(v), Ui.t.small, if (on) Ui.c.text else Ui.c.soft, max = 1)
+                    Canvas(Modifier.padding(top = 4.dp).fillMaxWidth().height((72 * v.toFloat() / top).coerceAtLeast(6f).dp)) { drawRoundRect(color, cornerRadius = CornerRadius(10.dp.toPx())) }
+                    Txt(names[i], Ui.t.small, if (on) Ui.c.text else Ui.c.faint, Modifier.padding(top = 4.dp), max = 1)
                 }
             }
         }

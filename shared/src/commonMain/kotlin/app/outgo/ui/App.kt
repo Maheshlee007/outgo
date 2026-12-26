@@ -116,6 +116,9 @@ private fun Screen(r: Route, s: OutgoState, w: World) = when (r) {
     Route.Dues -> DuesScreen(s, w)
     Route.Inbox -> InboxScreen(s, w)
     Route.Settings -> SettingsScreen(s, w)
+    Route.Removed -> RemovedScreen(s, w)
+    Route.Log -> LogScreen(s, w)
+    Route.Rules -> RulesScreen(s, w)
     is Route.Card -> CardScreen(r.accountId, s, w)
     is Route.Person -> PersonScreen(r.name, s, w)
 }
@@ -129,6 +132,14 @@ private fun ColumnScope.SheetContent(sheet: Sheet, s: OutgoState, w: World) = wh
     is Sheet.EditAccount -> AccountSheet(sheet.account, s)
     Sheet.EditBudget -> BudgetSheet(s, w)
     Sheet.WatchApps -> WatchAppsSheet(s, w)
+    is Sheet.Split -> SplitSheet(sheet.txn, s, w)
+    Sheet.Several -> SeveralSheet(s, w)
+    is Sheet.EditRule -> RuleSheet(sheet.rule, s, w)
+    Sheet.Me -> MeSheet(s, w)
+    Sheet.MonthStart -> MonthStartSheet(s, w)
+    Sheet.KeepRunning -> KeepRunningSheet(s)
+    Sheet.DailyBackup -> DailyBackupSheet(s, w)
+    is Sheet.Unlock -> UnlockSheet(sheet.sealed, s)
 }
 
 /** Screens scroll behind the status bar and the floating bar, so they pad their own ends. */

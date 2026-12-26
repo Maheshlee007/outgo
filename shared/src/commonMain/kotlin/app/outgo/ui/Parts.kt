@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +60,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -99,8 +102,11 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
 }
 
 @Composable
-fun Modifier.tap(label: String? = null, role: Role = Role.Button, enabled: Boolean = true, onClick: () -> Unit): Modifier =
-    clickable(remember { MutableInteractionSource() }, ripple(), enabled, label, role, onClick)
+fun Modifier.tap(label: String? = null, role: Role = Role.Button, enabled: Boolean = true, onHold: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
+    val touch = remember { MutableInteractionSource() }
+    return if (onHold == null) clickable(touch, ripple(), enabled, label, role, onClick)
+    else combinedClickable(interactionSource = touch, indication = ripple(), enabled = enabled, onClickLabel = label, role = role, onLongClickLabel = "Select", onLongClick = onHold, onClick = onClick)
+}
 
 /** The one loud button on a screen. */
 @Composable
@@ -184,13 +190,14 @@ fun Chips(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
 @Composable
 fun Field(
     value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier,
-    keyboard: KeyboardType = KeyboardType.Text, prefix: String? = null, lines: Int = 1,
+    keyboard: KeyboardType = KeyboardType.Text, prefix: String? = null, lines: Int = 1, secret: Boolean = false,
 ) = Column(modifier) {
     Txt(label, Ui.t.small, Ui.c.soft, Modifier.padding(start = 2.dp, bottom = 6.dp))
     BasicTextField(
         value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = label },
         textStyle = Ui.t.body.copy(color = Ui.c.text), cursorBrush = SolidColor(Ui.c.spend), singleLine = lines == 1, maxLines = lines,
-        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, keyboardType = keyboard, imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(if (secret || keyboard == KeyboardType.Email) KeyboardCapitalization.None else KeyboardCapitalization.Sentences, autoCorrectEnabled = !secret, keyboardType = keyboard, imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default),
         decorationBox = { inner ->
             Row(Modifier.defaultMinSize(minHeight = 50.dp).border(1.dp, Ui.c.faint.copy(alpha = 0.5f), RoundedCornerShape(16.dp)).glass(RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (prefix != null) Txt(prefix, Ui.t.body, Ui.c.soft, Modifier.padding(end = 4.dp))

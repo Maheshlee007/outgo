@@ -183,7 +183,7 @@ class CaptureTest {
         val m = sms("Rs.1000.00 debited from your Kotak Bank AC X4444 on 15-10-25. Avl Bal Rs.10000.00", from = "JD-KOTAKB-S")
         assertIs<Outcome.Asked>(take(m))
         assertIs<Outcome.Ignored>(take(m))
-        assertIs<Outcome.Asked>(take(m.copy(at = T0 + 30 * MIN)))
+        assertIs<Outcome.Asked>(take(m.copy(at = T0 + 30 * MIN, stamp = T0 + 30 * MIN)))
         assertEquals(2, all().size)
     }
 
