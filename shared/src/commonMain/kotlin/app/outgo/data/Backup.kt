@@ -28,11 +28,35 @@ object Keys {
     /** "0" turns bill and lending reminders off. */
     const val REMIND = "remind"
 
+    /** The day your month starts on, "1" to "31". Missing means the 1st. */
+    const val MONTH_START = "monthStart"
+    /** What was left of a budget moves to the next month. */
+    const val CARRY_OVER = "carryOver"
+    /** Your name and UPI ids, comma separated, so that paying yourself is not spending. */
+    const val ME = "me"
+    /** Shops you said don't repeat, as merchant keys, comma separated. */
+    const val NOT_REPEATING = "notRepeating"
+    /** "0" stops comparing with the balance the bank states. */
+    const val CHECK_BALANCE = "checkBalance"
+    /** "daily", "weekly" or missing. */
+    const val RECAP = "recap"
+    /** Rupees for one of another currency, for example "rate:USD" = "84.2". */
+    const val RATE = "rate:"
+
+    /** Where the daily backup goes, and how the last one went. */
+    const val BACKUP_FOLDER = "backupFolder"
+    const val BACKUP_PASSWORD = "backupPassword"
+    const val BACKUP_AT = "backupAt"
+    const val BACKUP_FAILED = "backupFailed"
+    /** The budget warnings already given: "told:food" = "2026-12-01/80". */
+    const val TOLD = "told:"
+
     /** When the SMS inbox was last read, so a message missed while the app was stopped is found on the next open. */
     const val SMS_SEEN = "smsSeenAt"
 
     /** These describe this phone, not your money, so a backup leaves them out. */
-    val LOCAL = setOf(APP_LOCK, WELCOMED, SMS_SEEN)
+    private val LOCAL = setOf(APP_LOCK, WELCOMED, SMS_SEEN, BACKUP_FOLDER, BACKUP_PASSWORD, BACKUP_AT, BACKUP_FAILED)
+    fun local(key: String) = key in LOCAL || key.startsWith(TOLD)
 }
 
 @Serializable
@@ -49,6 +73,7 @@ data class BackupFile(
     val loanPayments: List<LoanPayment> = emptyList(),
     val cardPayments: List<CardPayment> = emptyList(),
     val settings: List<Setting> = emptyList(),
+    val wordRules: List<WordRule> = emptyList(),
 )
 
 object Backup {
@@ -58,7 +83,8 @@ object Backup {
         BackupFile(
             txns = dao.txns().first(), accounts = dao.accountList(), rules = dao.rules().first(), budgets = dao.budgets().first(),
             categories = dao.categories().first(), bills = dao.billList(), loans = dao.loanList(), loanPayments = dao.loanPaymentList(),
-            cardPayments = dao.cardPaymentList(), settings = dao.settings().first().filter { it.key !in Keys.LOCAL },
+            cardPayments = dao.cardPaymentList(), settings = dao.settings().first().filter { !Keys.local(it.key) },
+            wordRules = dao.wordRuleList(),
         ),
     )
 
@@ -82,7 +108,8 @@ object Backup {
         b.loans.forEach { dao.save(it) }
         b.loanPayments.forEach { dao.save(it) }
         b.cardPayments.forEach { dao.save(it) }
-        b.settings.filter { it.key !in Keys.LOCAL }.forEach { dao.save(it) }
+        b.settings.filter { !Keys.local(it.key) }.forEach { dao.save(it) }
+        b.wordRules.forEach { dao.save(it) }
         b.txns.forEach { dao.save(it) }
     }
 
@@ -136,10 +163,10 @@ object Backup {
             val safe = if (s.firstOrNull() in setOf('=', '+', '-', '@', '\t')) "'$s" else s
             return if (safe.any { it in ",\"\n" }) "\"" + safe.replace("\"", "\"\"") + "\"" else safe
         }
-        append("Date,Name,Amount,Type,Category,Paid from,Paid by,Reference,Note\n")
+        append("Date,Name,Amount,My share,Type,Category,Paid from,Paid by,Reference,Note\n")
         for (t in txns) {
-            val amount = "${t.amount / 100}.${(t.amount % 100).toString().padStart(2, '0')}"
-            append(listOf(t.at.toDate().toString(), t.merchant, amount, t.kind.name.lowercase(), categoryLabel(t.category), accounts.firstOrNull { it.id == t.accountId }?.name.orEmpty(), t.channel.name, t.ref.orEmpty(), t.note).joinToString(",") { cell(it) })
+            fun plain(p: Long) = "${p / 100}.${(p % 100).toString().padStart(2, '0')}"
+            append(listOf(t.at.toDate().toString(), t.merchant, plain(t.amount), plain((t.amount - t.othersShare).coerceAtLeast(0)), t.kind.name.lowercase(), categoryLabel(t.category), accounts.firstOrNull { it.id == t.accountId }?.name.orEmpty(), t.channel.name, t.ref.orEmpty(), t.note).joinToString(",") { cell(it) })
             append('\n')
         }
     }

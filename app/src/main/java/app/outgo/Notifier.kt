@@ -15,6 +15,9 @@ import app.outgo.core.Due
 import app.outgo.core.dueWords
 import app.outgo.core.nowMs
 import app.outgo.core.rupees
+import app.outgo.core.short
+import app.outgo.core.toDate
+import app.outgo.data.Bill
 import app.outgo.data.Kind
 import app.outgo.data.Status
 import app.outgo.data.Txn
@@ -39,6 +42,7 @@ object Notifier {
     fun show(c: Context, o: Outcome) {
         when (o) {
             Outcome.Ignored -> {}
+            is Outcome.Autopay -> autopay(c, o.bill)
             is Outcome.Asked -> c.nm.notify(o.txn.id.hashCode(), payment(c, o.txn, asking = true))
             is Outcome.Added -> c.nm.notify(o.txn.id.hashCode(), payment(c, o.txn, asking = false))
             // A second alert may know the name the first one lacked. Correct what is on screen, without a sound.
@@ -81,6 +85,14 @@ object Notifier {
             }
             .build()
     }
+
+    private fun autopay(c: Context, b: Bill) = c.nm.notify(
+        b.id.hashCode(),
+        NotificationCompat.Builder(c, DUE).setSmallIcon(R.drawable.ic_stat).setColor(0xFFFF7F6B.toInt())
+            .setContentTitle("${b.name} will take ${rupees(b.amount)}").setContentText("On ${b.dueAt.toDate().short()}, by itself. It is among your bills now.")
+            .setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(open(c, b.id.hashCode(), MainActivity.DUES, null)).build(),
+    )
 
     fun due(c: Context, d: Due, today: LocalDate) {
         val title = when (d.type) {

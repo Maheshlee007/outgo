@@ -25,11 +25,11 @@ object TextReader {
             "|eligible|pre.?approved|apply now|offer|off on|\\d+% off|coupon|win|won|lottery|congratulations" +
             "|paid you|sent you|paid to you|received|recvd|added to|money added)\\b",
     )
-    private val DEBIT = re("\\b(?:paid|debited|debit|dr|sent|spent|withdrawn|transferred|purchase|payment of|txn of|trnsctn of|(?:neft|imps|rtgs) of)\\b")
+    internal val DEBIT = re("\\b(?:paid|debited|debit|dr|sent|spent|withdrawn|transferred|purchase|payment of|txn of|trnsctn of|(?:neft|imps|rtgs) of)\\b")
 
     /** "credited" alone is income; "debited ... X credited" (ICICI) is a payment to X. */
     private val CREDIT = re("\\b(?:credited|credit alert|credit of)\\b")
-    private val AMOUNT = re(
+    internal val AMOUNT = re(
         "(?:₹|\\brs\\.?|\\binr)\\s*[:.]?\\s*(?:rs\\.?\\s*)?$NUM" +
             "|$NUM\\s*(?:₹|rs\\b|inr\\b)" +
             "|\\b(?:debited (?:by|for|with)|paid|sent|emi of)\\s+$NUM",

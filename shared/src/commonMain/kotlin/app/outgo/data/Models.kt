@@ -1,5 +1,6 @@
 package app.outgo.data
 
+import androidx.room3.ColumnInfo
 import androidx.room3.Entity
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
@@ -13,12 +14,24 @@ enum class Kind { SPEND, INCOME, REFUND, TRANSFER }
 /** [PENDING] waits for a yes in the inbox and is not in any total. [DISMISSED] is kept so that a late email about it stays quiet. */
 enum class Status { PENDING, CONFIRMED, DISMISSED }
 
+/** Why a payment needs a second look. The words are in ui/Home.kt. */
+enum class Hint {
+    /** The bank's balance fell by more than the alerts explain. */
+    GAP,
+    /** The same amount reached another of your accounts, or your card, around then. */
+    OWN,
+    /** Someone who owes you sent money. */
+    REPAID,
+    /** Same shop, same amount, minutes apart. */
+    DOUBLE,
+}
+
 /** How the money moved, which is not where it came from: a RuPay credit card can pay by UPI. */
 enum class Channel { UPI, CARD, NETBANKING, CASH, OTHER }
 
 enum class AccountKind { BANK, CREDIT_CARD, WALLET, CASH }
 
-enum class Repeat { ONCE, WEEKLY, MONTHLY, YEARLY }
+enum class Repeat { ONCE, WEEKLY, MONTHLY, QUARTERLY, HALF_YEARLY, YEARLY }
 
 enum class LoanDirection { LENT, BORROWED }
 
@@ -49,6 +62,13 @@ data class Txn(
     /** Reserved for trips. */
     val tripId: String? = null,
     val updatedAt: Long = at,
+    /** What other people owe you for this. It is in [amount], because it left your account, but it is not your spending. */
+    @ColumnInfo(defaultValue = "0") val othersShare: Long = 0,
+    val hint: Hint? = null,
+    /** With [Hint.REPAID]: the loan it may pay back. */
+    val loanId: String? = null,
+    /** "USD 12.99" when the card was charged in other money. [amount] is then 0 or worked out from the last rate you gave. */
+    val abroad: String? = null,
 )
 
 @Serializable
@@ -65,6 +85,9 @@ data class Account(
     val limit: Long? = null,
     val sort: Int = 0,
     val archived: Boolean = false,
+    /** What the bank last said, or you did: money in the account, or on a credit card what is still free to spend. */
+    val balance: Long? = null,
+    val balanceAt: Long? = null,
 )
 
 /** What you taught the app about a shop or person. The key is [app.outgo.core.merchantKey]. */
@@ -76,6 +99,20 @@ data class MerchantRule(
     val name: String? = null,
     /** Add this shop's payments without asking, even when the app is set to ask. */
     val alwaysAdd: Boolean = false,
+    /** Never record or ask about this one. */
+    @ColumnInfo(defaultValue = "0") val ignore: Boolean = false,
+)
+
+/** "If the message has any of these words, then…", for what a shop's name alone can't tell. */
+@Serializable
+@Entity(tableName = "word_rule")
+data class WordRule(
+    @PrimaryKey val id: String,
+    /** Comma separated. Any one of them is enough. */
+    val words: String,
+    val category: String? = null,
+    val kind: Kind? = null,
+    val ignore: Boolean = false,
 )
 
 /** [category] is "" for the whole month's budget. */
@@ -101,6 +138,12 @@ data class Bill(
     val accountId: String? = null,
     val remindDaysBefore: Int = 1,
     val lastPaidAt: Long? = null,
+    /** The name alerts use, when you call the bill something else. */
+    val payee: String? = null,
+    /** The bank said it takes this one by itself. */
+    @ColumnInfo(defaultValue = "0") val autopay: Boolean = false,
+    /** The bank's number for an autopay, so that a change or the next notice finds it. */
+    val mandate: String? = null,
 )
 
 @Serializable
@@ -128,6 +171,24 @@ data class CardPayment(val accountId: String, val statementAt: Long, val paidAt:
 /** A bank SMS already dealt with, by fingerprint, so reading the inbox again finds only what was missed. */
 @Entity(tableName = "read_sms")
 data class ReadSms(@PrimaryKey val print: Long)
+
+/** What became of one alert. Its words are kept only when they looked like a payment nobody could read, and then for 30 days. */
+@Entity(tableName = "seen_alert", indices = [Index("at")])
+data class SeenAlert(
+    @PrimaryKey val id: String,
+    val at: Long,
+    val source: String,
+    val sender: String,
+    val fate: Fate,
+    val amount: Long? = null,
+    val who: String? = null,
+    val ref: String? = null,
+    val last4: String? = null,
+    val text: String? = null,
+)
+
+/** The words for each are in ui/Upkeep.kt. */
+enum class Fate { ASKED, ADDED, JOINED, REPEATED, INCOME, OWN, NEVER, AUTOPAY, BALANCE, CODE, FAILED, REQUEST, LATER, OFFER, REFUND, OTHER, UNREAD }
 
 @Serializable
 @Entity(tableName = "setting")

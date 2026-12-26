@@ -1,13 +1,19 @@
 package app.outgo.capture
 
+import app.outgo.core.WITHDRAWAL
 import app.outgo.data.Channel
+import app.outgo.data.Fate
 import app.outgo.data.Kind
 
 /**
  * One message as the phone delivered it. Never stored: only what is read out of it is kept.
  * [source] is "sms", "email" or "app:<package>"; [sender] is the SMS header or the app's package.
  */
-data class Alert(val source: String, val sender: String, val text: String, val at: Long)
+data class Alert(
+    val source: String, val sender: String, val text: String, val at: Long,
+    /** The time printed on the message, even when it is wrong: it tells one message from another. */
+    val stamp: Long = at,
+)
 
 /** A payment read out of an [Alert]. */
 data class Found(
@@ -22,13 +28,27 @@ data class Found(
     val creditCard: Boolean = false,
     val debitCard: Boolean = false,
     val channel: Channel = Channel.OTHER,
+    /** What the bank says is in the account now; for a credit card, what is still free to spend. */
+    val balance: Long? = null,
+    /** "USD 12.99" for a purchase in other money. */
+    val abroad: String? = null,
+    /** A payment that arrived at a credit card. */
+    val intoCard: Boolean = false,
 )
+
+/** The bank will take this by itself on [next], or has [stopped] doing so. */
+class Mandate(val name: String, val amount: Long, val next: Long?, val number: String?, val last4: String?, val stopped: Boolean)
+
+/** A message that only says what is in an account. */
+class Stated(val bank: String, val last4: String, val balance: Long)
 
 /** [known] is true when the sender is a bank we have a parser for, even if this message is not a payment. */
 class BankRead(val known: Boolean, val found: Found?)
 
 /** PennyWise's bank parsers, reached per platform because they are written against java.math. */
 expect fun readBankSms(text: String, sender: String, at: Long): BankRead
+expect fun readMandate(text: String, sender: String): Mandate?
+expect fun readBalance(text: String, sender: String): Stated?
 
 object AlertReader {
     fun read(a: Alert): Found? = when {
@@ -39,6 +59,25 @@ object AlertReader {
         } else null
         a.source == "email" -> BankEmail.alertOf(a.text)?.let { t -> TextReader.read(t, a.at)?.let { refine(it, t) } }
         else -> TextReader.read(a.text, a.at)?.let { refine(it, a.text) }
+    }
+
+    private fun any(s: String) = Regex("\\b(?:$s)\\b", RegexOption.IGNORE_CASE)
+    private val WHY = listOf(
+        Fate.CODE to any("otp|one.time.password|verification code"),
+        Fate.FAILED to any("failed|failure|declined|unsuccessful|not processed|could not be"),
+        Fate.REQUEST to any("request(?:ed|s|ing)?|pay now"),
+        Fate.LATER to any("will be|would be|is due|due (?:on|date|by|in)|due|overdue|statement|min(?:imum)? due|total due|reminder|scheduled|standing instruction|autopay|mandate"),
+        Fate.OFFER to any("eligible|pre.?approved|apply now|offer|off on|\\d+% off|coupon|win|won|lottery|congratulations|cashback|loan"),
+        Fate.REFUND to any("refund(?:ed)?|reversed|reversal"),
+        Fate.INCOME to any("credited|received|recvd|paid you|sent you|paid to you|added to|money added"),
+    )
+
+    /** For "What Outgo read": why an alert about money was not taken for a payment. Null when it was not about money. */
+    fun whyNot(a: Alert): Fate? {
+        if (a.source == "sms" && !isBusinessSender(a.sender)) return null
+        val t = if (a.source == "email") BankEmail.alertOf(a.text) ?: return null else a.text
+        if (!TextReader.AMOUNT.containsMatchIn(t)) return null
+        return WHY.firstOrNull { it.second.containsMatchIn(t) }?.first ?: if (TextReader.DEBIT.containsMatchIn(t)) Fate.UNREAD else null
     }
 
     /**
@@ -67,7 +106,7 @@ object AlertReader {
         val named = f.merchant?.trim()?.takeUnless { it.isEmpty() || NAMELESS.matches(it) || MACHINE_ID.matches(it) || CARRIER.matches(it) && QR_ID.containsMatchIn(text) }
         val g = f.copy(merchant = named, ref = f.ref ?: refOf(text), last4 = f.last4 ?: last4Of(text), channel = if (f.channel == Channel.OTHER) channelOf(text, f) else f.channel)
         return when {
-            g.kind == Kind.SPEND && ATM.containsMatchIn(text) -> g.copy(kind = Kind.TRANSFER, merchant = "Cash withdrawal", channel = Channel.CASH)
+            g.kind == Kind.SPEND && ATM.containsMatchIn(text) -> g.copy(kind = Kind.TRANSFER, merchant = WITHDRAWAL, channel = Channel.CASH)
             g.kind != Kind.REFUND && (CARD_BILL.containsMatchIn(text) || named?.lowercase() in setOf("cred", "cred club")) -> g.copy(kind = Kind.TRANSFER, merchant = "Card bill")
             else -> g
         }

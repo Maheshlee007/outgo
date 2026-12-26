@@ -65,5 +65,29 @@ fun nextDue(from: LocalDate, repeat: Repeat, anchorDay: Int): LocalDate? = when 
     Repeat.ONCE -> null
     Repeat.WEEKLY -> from.plusDays(7)
     Repeat.MONTHLY -> from.plusMonths(1).clampDay(anchorDay)
+    Repeat.QUARTERLY -> from.plusMonths(3).clampDay(anchorDay)
+    Repeat.HALF_YEARLY -> from.plusMonths(6).clampDay(anchorDay)
     Repeat.YEARLY -> from.plusMonths(12).clampDay(anchorDay)
+}
+
+/** One of your months, first and last day included. It starts on payday if you say so; a 31st start falls on shorter months' last day. */
+data class Period(val start: LocalDate, val end: LocalDate, val startDay: Int = 1) {
+    operator fun contains(d: LocalDate) = d in start..end
+    val days: Int get() = start.daysUntil(end) + 1
+    fun day(n: Int): LocalDate = start.plusDays(n - 1)
+    fun next() = periodOf(end.plusDays(1), startDay)
+    fun previous() = periodOf(start.plusDays(-1), startDay)
+
+    /** The same stretch of the month before: on the 5th day, a whole last month says nothing. */
+    fun previousUntil(today: LocalDate): Period = previous().let { p -> if (today in this) p.copy(end = minOf(p.end, p.start.plusDays(start.daysUntil(today)))) else p }
+    fun name(today: LocalDate): String =
+        if (startDay == 1) start.monthName + if (start.year != today.year) " ${start.year}" else "" else "${start.short()} to ${end.short(today)}"
+    fun shortName(): String = (if (startDay == 1) start else end).monthName.take(3)
+}
+
+fun periodOf(d: LocalDate, startDay: Int = 1): Period {
+    val here = d.clampDay(startDay)
+    val start = if (here <= d) here else d.plusMonths(-1).clampDay(startDay)
+    val next = start.plusMonths(1).clampDay(startDay)
+    return Period(start, next.plusDays(-1), startDay)
 }

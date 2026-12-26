@@ -1,6 +1,8 @@
 package app.outgo.capture
 
 import app.outgo.core.merchantKey
+import app.outgo.data.Hint
+import app.outgo.data.Kind
 import app.outgo.data.Txn
 import kotlin.math.abs
 
@@ -27,7 +29,8 @@ object Matcher {
     const val REPOST = 2 * MINUTE
 
     fun judge(seen: List<Txn>, a: Found, source: String): Verdict {
-        a.ref?.let { r -> seen.firstOrNull { it.ref == r && it.amount == a.amount }?.let { return Verdict.Same(it) } }
+        // Both sides of a transfer between your own accounts carry one reference, so the direction must agree too.
+        a.ref?.let { r -> seen.firstOrNull { it.ref == r && it.amount == a.amount && it.abroad == a.abroad && comesIn(it.kind) == comesIn(a.kind) }?.let { return Verdict.Same(it) } }
 
         val fits = seen.filter { possible(it, a) }.sortedBy { abs(it.at - a.at) }
         fits.firstOrNull { clearlySame(it, a, source) }?.let { return Verdict.Same(it) }
@@ -35,9 +38,11 @@ object Matcher {
         return Verdict.New
     }
 
+    private fun comesIn(k: Kind) = k == Kind.INCOME || k == Kind.REFUND
+
     /** Nothing about the two rules out that they are one payment. */
     private fun possible(t: Txn, a: Found): Boolean {
-        if (t.amount != a.amount || t.kind != a.kind) return false
+        if (t.amount != a.amount || t.kind != a.kind || t.abroad != a.abroad) return false
         if (abs(t.at - a.at) > LATE) return false
         val (r1, r2) = t.ref to a.ref
         // An app's own order number and the bank's 12 digits can both belong to one payment, so only like is compared with like.
@@ -86,6 +91,7 @@ object Matcher {
             ref = if (t.ref == null || t.ref.length != 12 && a.ref?.length == 12) a.ref ?: t.ref else t.ref,
             bank = t.bank ?: a.bank,
             last4 = t.last4 ?: a.last4,
+            hint = t.hint.takeUnless { it == Hint.GAP },
             sources = (t.sources.split(',') + source).filter { it.isNotEmpty() }.distinct().joinToString(","),
         )
     }

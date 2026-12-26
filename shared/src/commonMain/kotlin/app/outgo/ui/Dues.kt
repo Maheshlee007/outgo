@@ -161,7 +161,7 @@ fun CardScreen(id: String, s: OutgoState, w: World) {
     }
 }
 
-private fun every(r: Repeat) = when (r) { Repeat.ONCE -> "once"; Repeat.WEEKLY -> "every week"; Repeat.MONTHLY -> "every month"; Repeat.YEARLY -> "every year" }
+private fun every(r: Repeat) = when (r) { Repeat.ONCE -> "once"; Repeat.WEEKLY -> "every week"; Repeat.MONTHLY -> "every month"; Repeat.QUARTERLY -> "every 3 months"; Repeat.HALF_YEARLY -> "every 6 months"; Repeat.YEARLY -> "every year" }
 
 private fun LazyListScope.bills(s: OutgoState, w: World, today: LocalDate) {
     if (w.bills.isEmpty()) item { Empty(Ico.Receipt, "No bills to remember", "Rent, electricity, EMIs, subscriptions. Outgo reminds you before each one is due.") }
