@@ -119,11 +119,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4 # --notes-from-tag reads the tag message
-        with: { fetch-tags: true }
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: apk }
       - run: |
+          # The checkout has the commit only; --notes-from-tag needs the tag and its message.
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           cp outgo.apk "outgo-$TAG.apk"
           gh release create "$TAG" "outgo-$TAG.apk" --title "Outgo $TAG" --notes-from-tag

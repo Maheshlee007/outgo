@@ -192,7 +192,7 @@ fun Field(
         textStyle = Ui.t.body.copy(color = Ui.c.text), cursorBrush = SolidColor(Ui.c.spend), singleLine = lines == 1, maxLines = lines,
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, keyboardType = keyboard, imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default),
         decorationBox = { inner ->
-            Row(Modifier.defaultMinSize(minHeight = 50.dp).glass(RoundedCornerShape(16.dp)).border(1.dp, Ui.c.faint.copy(alpha = 0.5f), RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.defaultMinSize(minHeight = 50.dp).border(1.dp, Ui.c.faint.copy(alpha = 0.5f), RoundedCornerShape(16.dp)).glass(RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (prefix != null) Txt(prefix, Ui.t.body, Ui.c.soft, Modifier.padding(end = 4.dp))
                 Box(Modifier.weight(1f)) { inner() }
             }
