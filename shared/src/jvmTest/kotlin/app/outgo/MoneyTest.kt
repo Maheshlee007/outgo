@@ -243,7 +243,7 @@ class MoneyTest {
         phonepe("Paid ₹500 to Zudio", T0 + 2_000)
         kotakDebit("500.00", "9500.00", T0)
         assertTrue(all().none { it.hint == Hint.GAP }, "nothing is missing")
-        assertEquals(2, all().size)
+        assertEquals(listOf("Zudio", app.outgo.capture.Matcher.UNNAMED), all().sortedByDescending { it.at }.map { it.merchant })
         assertEquals(9_500_00L, balanceOf(accounts().single(), all()), "taken off once")
     }
 

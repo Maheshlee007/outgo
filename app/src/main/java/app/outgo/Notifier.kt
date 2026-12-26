@@ -171,7 +171,8 @@ class ActionReceiver : BroadcastReceiver() {
         context.app.scope.launch {
             try {
                 val dao = context.app.db.dao()
-                if (intent.action == PAID) dao.billList().firstOrNull { it.id == id && it.dueAt.toDate().toEpochDays() == intent.getLongExtra(DUE, 0) }?.let { b -> // not one already moved on b.paid(nowMs())?.let { dao.save(it) } ?: dao.deleteBill(b.id) }
+                // The due date must still be the one shown, or an old button would skip a month.
+                if (intent.action == PAID) dao.billList().firstOrNull { it.id == id && it.dueAt.toDate().toEpochDays() == intent.getLongExtra(DUE, 0) }?.let { b -> b.paid(nowMs())?.let { dao.save(it) } ?: dao.deleteBill(b.id) }
                 else dao.txn(id)?.let { t ->
                     dao.save(t.copy(status = status, category = category ?: t.category, maybeSameAs = null, hint = null, updatedAt = nowMs()))
                     if (category != null) merchantKey(t.merchant).let { k -> dao.save((dao.rule(k) ?: MerchantRule(k, category)).copy(category = category)) }

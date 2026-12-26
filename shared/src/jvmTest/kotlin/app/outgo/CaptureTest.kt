@@ -116,11 +116,12 @@ class CaptureTest {
 
     @Test fun lateEmailStaysQuiet() {
         take(sms(hdfcSms))
-        assertIs<Outcome.Joined>(take(mail(hdfcMail, T0 + 5 * 60 * MIN)))
         // Even when you already said it is not an expense.
         val t = all().single()
         runBlocking { dao.save(t.copy(status = Status.DISMISSED)) }
         assertIs<Outcome.Joined>(take(mail(hdfcMail, T0 + 5 * 60 * MIN)))
+        // The mail app posts it again when the next mail arrives.
+        assertIs<Outcome.Ignored>(take(mail(hdfcMail, T0 + 5 * 60 * MIN)))
         assertEquals(Status.DISMISSED, all().single().status)
     }
 

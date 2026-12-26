@@ -11,6 +11,9 @@ import java.math.BigDecimal
 
 private val REFUND = Regex("refund|reversal|reversed|cashback", RegexOption.IGNORE_CASE)
 
+/** "debited from your Kotak Bank AC X4444": some parsers take that for the shop. */
+private val OWN_ACCOUNT = Regex("^your\\b.*\\b(?:bank|a/?c|acct|account|card)\\b", RegexOption.IGNORE_CASE)
+
 private fun BigDecimal.paise(): Long = multiply(BigDecimal(100)).toLong()
 
 actual fun readBankSms(text: String, sender: String, at: Long): BankRead {
@@ -36,7 +39,7 @@ actual fun readBankSms(text: String, sender: String, at: Long): BankRead {
         true,
         Found(
             amount = if (home) amount else 0, kind = kind, at = at,
-            merchant = p.merchant?.let(TextReader::tidyName),
+            merchant = p.merchant?.takeUnless(OWN_ACCOUNT::containsMatchIn)?.let(TextReader::tidyName),
             ref = p.reference?.filter { it.isDigit() }?.takeIf { it.length in 9..16 },
             bank = p.bankName, last4 = p.accountLast4, creditCard = credit, debitCard = p.isFromCard && !credit,
             abroad = if (home) null else "${p.currency} ${p.amount.stripTrailingZeros().toPlainString()}",
