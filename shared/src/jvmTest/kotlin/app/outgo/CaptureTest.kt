@@ -101,8 +101,9 @@ class CaptureTest {
     }
 
     @Test fun oneSmsOneEmailOneAppAlertIsOnePayment() {
-        val alerts = listOf(sms(hdfcSms), mail(hdfcMail, T0 + 40_000), app("Paid ₹250 to Swiggy", T0 + 5_000))
-        for (order in listOf(listOf(0, 1, 2), listOf(1, 0, 2), listOf(2, 1, 0), listOf(1, 2, 0), listOf(2, 0, 1), listOf(0, 2, 1))) {
+        for ((n, order) in listOf(listOf(0, 1, 2), listOf(1, 0, 2), listOf(2, 1, 0), listOf(1, 2, 0), listOf(2, 0, 1), listOf(0, 2, 1)).withIndex()) {
+            val t0 = T0 + n * 1440 * MIN
+            val alerts = listOf(sms(hdfcSms, t0), mail(hdfcMail, t0 + 40_000), app("Paid ₹250 to Swiggy", t0 + 5_000))
             all().forEach { runBlocking { dao.deleteTxn(it.id) } }
             val outcomes = order.map { take(alerts[it]) }
             assertIs<Outcome.Asked>(outcomes[0], "$order: only the first alert may ask")

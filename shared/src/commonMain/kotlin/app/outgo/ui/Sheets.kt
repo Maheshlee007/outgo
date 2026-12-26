@@ -108,6 +108,13 @@ fun ColumnScope.EditSheet(given: Txn?, s: OutgoState, w: World) {
     var always by remember(t.id) { mutableStateOf(w.rules[merchantKey(t.merchant)]?.alwaysAdd ?: false) }
     var picking by remember(t.id) { mutableStateOf(false) }
     var naming by remember(t.id) { mutableStateOf(false) }
+    var allCats by remember(t.id) { mutableStateOf(false) }
+    var more by remember(t.id) { mutableStateOf(t.kind != Kind.SPEND) }
+    // The likely ones first: what it is now, then what you use most.
+    val likely = remember(t.id, w) {
+        val used = w.confirmed.groupingBy { it.category }.eachCount()
+        (listOf(w.category(t.category)) + w.categories.sortedByDescending { used[it.id] ?: 0 }).distinctBy { it.id }.take(6)
+    }
 
     val paise = parsePaise(amount)
     fun built() = t.copy(
@@ -129,11 +136,13 @@ fun ColumnScope.EditSheet(given: Txn?, s: OutgoState, w: World) {
             }
         }
         Field(name, { name = it; if (!chosen) category = w.rules[merchantKey(it)]?.category ?: guessCategory(it) }, if (found && t.merchant == Matcher.UNNAMED) "Who was this? The alert didn't say" else "Paid to")
+        Field(note, { note = it }, "Note or description", lines = 3)
         Column {
             Label("Category")
             Chips {
-                w.categories.forEach { c -> Chip(c.label, category == c.id, icon = CATEGORY_ICONS[c.icon], color = catColor(c)) { category = c.id; chosen = true } }
-                Chip("New", false, icon = Ico.Plus) { naming = !naming }
+                val shown = if (allCats) w.categories else likely + listOfNotNull(w.category(category).takeIf { it !in likely })
+                shown.forEach { c -> Chip(c.label, category == c.id, icon = CATEGORY_ICONS[c.icon], color = catColor(c)) { category = c.id; chosen = true } }
+                if (allCats) Chip("New category", false, icon = Ico.Plus) { naming = !naming } else Chip("All", false, icon = Ico.ChevronDown) { allCats = true }
             }
             if (naming) NewCategory(s) { category = it; chosen = true; naming = false }
         }
@@ -148,19 +157,21 @@ fun ColumnScope.EditSheet(given: Txn?, s: OutgoState, w: World) {
             Label("Paid by")
             ScrollChips { Channel.entries.filter { it != Channel.OTHER || t.channel == Channel.OTHER }.forEach { c -> Chip(channelName(c), channel == c) { channel = c } } }
         }
-        Field(note, { note = it }, "Note", lines = 3)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassButton("${at.toDate().friendly(today)}, ${at.toTime().clock()}", icon = Ico.Calendar) { picking = !picking }
             if (picking) DayPicker(at.toDate(), { at = it.at(at.toTime()); picking = false }, today = today, future = false)
         }
-        Column {
+        if (!more) Row(Modifier.clip(RoundedCornerShape(12.dp)).tap { more = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(if (isNew) "Refund, money in, or not spending?" else "More: refund, not spending, someone owes me", Ui.t.label, Ui.c.info)
+        }
+        if (more) Column {
             Label("Counts as")
             Chips {
                 listOf(Kind.SPEND to "Spending", Kind.TRANSFER to "Moving my own money", Kind.REFUND to "Refund", Kind.INCOME to "Money in").forEach { (k, l) -> Chip(l, kind == k) { kind = k } }
             }
             if (kind == Kind.TRANSFER) Txt("Card bills, cash withdrawals and savings. Kept here but never added to what you spent.", Ui.t.small, Ui.c.soft, Modifier.padding(top = 8.dp))
         }
-        if (kind == Kind.SPEND && !isNew) GlassButton("Someone owes me for this", Modifier.fillMaxWidth(), Ico.HandCoins) { s.sheet = Sheet.EditLoan(null, fromTxn = built()) }
+        if (more && kind == Kind.SPEND && !isNew) GlassButton("Someone owes me for this", Modifier.fillMaxWidth(), Ico.HandCoins) { s.sheet = Sheet.EditLoan(null, fromTxn = built()) }
         if (found) {
             if (t.merchant != Matcher.UNNAMED) Group { Toggle("Always add ${t.merchant}", "Next time, don't ask.", always) { always = !always } }
             Txt("Seen in " + sourceNames(t.sources) + (t.ref?.let { ". Reference $it" } ?: ""), Ui.t.small, Ui.c.faint)

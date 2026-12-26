@@ -42,7 +42,7 @@ fun SettingsScreen(s: OutgoState, w: World) {
         }
         if (p.canReadAlerts) section("Catching payments") {
             Group(Modifier.padding(horizontal = 20.dp)) {
-                AccessRow(Ico.MessageSquare, "Bank SMS", "New messages from banks only", s.access.sms) { p.askSms() }
+                AccessRow(Ico.MessageSquare, "Bank SMS", "Messages from banks, never from people", s.access.sms) { p.askSms() }
                 Line()
                 AccessRow(Ico.Mail, "App and email alerts", "Payment apps, bank apps and bank emails", s.access.alerts) { p.openNotificationAccess() }
                 Line()

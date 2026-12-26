@@ -105,18 +105,18 @@ fun Modifier.tap(label: String? = null, role: Role = Role.Button, enabled: Boole
 /** The one loud button on a screen. */
 @Composable
 fun MainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Box(
-    modifier.height(54.dp).clip(RoundedCornerShape(18.dp)).background(if (enabled) Ui.c.spend else Ui.c.glassStrong)
-        .tap(enabled = enabled, onClick = onClick).padding(horizontal = 22.dp),
+    modifier.defaultMinSize(minHeight = 52.dp).clip(RoundedCornerShape(17.dp)).background(if (enabled) Ui.c.spend else Ui.c.glassStrong)
+        .tap(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
     Alignment.Center,
-) { Txt(text, Ui.t.name, if (enabled) Ui.c.onSpend else Ui.c.faint, max = 1) }
+) { Txt(text, Ui.t.name, if (enabled) Ui.c.onSpend else Ui.c.faint, max = 2, align = TextAlign.Center) }
 
 @Composable
 fun GlassButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, color: Color = Ui.c.text, onClick: () -> Unit) = Row(
-    modifier.defaultMinSize(minHeight = 48.dp).glass(RoundedCornerShape(16.dp), strong = true).tap(onClick = onClick).padding(horizontal = 18.dp),
+    modifier.defaultMinSize(minHeight = 52.dp).glass(RoundedCornerShape(17.dp), strong = true).tap(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
     Arrangement.Center, Alignment.CenterVertically,
 ) {
     if (icon != null) { Icon(icon, null, tint = color, size = 19.dp); Spacer(Modifier.width(8.dp)) }
-    Txt(text, Ui.t.label, color, max = 1)
+    Txt(text, Ui.t.label, color, max = 2, align = TextAlign.Center)
 }
 
 @Composable
@@ -238,9 +238,9 @@ fun Line(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.d
 fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp)), content = content)
 
 @Composable
-fun CategoryIcon(cat: Category, size: Dp = 44.dp) = Box(
+fun CategoryIcon(cat: Category, size: Dp = 44.dp, icon: ImageVector? = null) = Box(
     Modifier.size(size).clip(RoundedCornerShape(size * 0.34f)).background(Color(cat.color).copy(alpha = if (Ui.c.dark) 0.2f else 0.24f)), Alignment.Center,
-) { Icon(CATEGORY_ICONS[cat.icon] ?: Ico.Shapes, null, tint = catColor(cat), size = size * 0.48f) }
+) { Icon(icon ?: CATEGORY_ICONS[cat.icon] ?: Ico.Shapes, null, tint = catColor(cat), size = size * 0.48f) }
 
 /** The bright category colours are too pale for icons on a light background. */
 @Composable

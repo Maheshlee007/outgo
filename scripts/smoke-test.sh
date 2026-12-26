@@ -7,7 +7,7 @@ mkdir -p $OUT
 
 step() { echo "== $*"; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
-fail() { echo "::error::$*"; shot failed; dump; adb logcat -d > $OUT/logcat.txt; adb shell dumpsys notification --noredact > $OUT/notifications.txt; exit 1; }
+fail() { echo "::error::$*"; shot failed; dump; adb logcat -b main,system,radio,crash -d > $OUT/logcat.txt; adb shell dumpsys notification --noredact > $OUT/notifications.txt; exit 1; }
 dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null > $OUT/ui.xml; }
 # see "text" [seconds]: wait until it is on screen
 see() { local end=$((SECONDS + ${2:-60})); while ((SECONDS < end)); do dump; grep -qF -- "$1" $OUT/ui.xml && return 0; sleep 2; done; fail "'$1' is not on screen"; }
@@ -41,7 +41,8 @@ who, text = sys.argv[1:]
 w = pack(who)
 t = time.gmtime()
 stamp = bytes(int(f"{v % 100:02d}"[::-1], 16) for v in (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)) + b"\0"
-print((b"\x00\x04" + bytes([len(w) * 2, 0xD0]) + w + b"\x00\x00" + stamp + bytes([len(text)]) + pack(text)).hex())
+sca = bytes.fromhex("07911989190000F0")
+print((sca + b"\x04" + bytes([len(w) * 2, 0xD0]) + w + b"\x00\x00" + stamp + bytes([len(text)]) + pack(text)).hex().upper())
 PY
 )"; }
 wait_note() { for _ in $(seq 25); do notes | grep -qF -- "$1" && return 0; sleep 2; done; fail "no notification saying '$1'"; }

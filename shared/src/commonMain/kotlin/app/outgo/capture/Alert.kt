@@ -58,9 +58,13 @@ object AlertReader {
     /** Machine-made UPI ids of shop QR codes, and phone numbers: true, but not a name anyone recognises. */
     private val MACHINE_ID = Regex("(?:paytmqr|phonepeqr|gpay-|bharatpe|paytm-|ptys|q)[a-z0-9.\\-]*\\d{3,}[a-z0-9.\\-]*|\\d{6,}.*", RegexOption.IGNORE_CASE)
 
+    /** Paid to a shop's Paytm QR code: Paytm carried the money, it is not who got it. */
+    private val QR_ID = Regex("paytmqr|phonepeqr|bharatpe|gpay-|\\bq\\d{6,}", RegexOption.IGNORE_CASE)
+    private val CARRIER = Regex("(?:paytm|phonepe|google ?pay|gpay|bharatpe|upi)(?: (?:qr|merchant))?", RegexOption.IGNORE_CASE)
+
     /** Money that only moved between your own pockets must not be counted as spent. */
     private fun refine(f: Found, text: String): Found {
-        val named = f.merchant?.trim()?.takeUnless { it.isEmpty() || NAMELESS.matches(it) || MACHINE_ID.matches(it) }
+        val named = f.merchant?.trim()?.takeUnless { it.isEmpty() || NAMELESS.matches(it) || MACHINE_ID.matches(it) || CARRIER.matches(it) && QR_ID.containsMatchIn(text) }
         val g = f.copy(merchant = named, ref = f.ref ?: refOf(text), last4 = f.last4 ?: last4Of(text), channel = if (f.channel == Channel.OTHER) channelOf(text, f) else f.channel)
         return when {
             g.kind == Kind.SPEND && ATM.containsMatchIn(text) -> g.copy(kind = Kind.TRANSFER, merchant = "Cash withdrawal", channel = Channel.CASH)

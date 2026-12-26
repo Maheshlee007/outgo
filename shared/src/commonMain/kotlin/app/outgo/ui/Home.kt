@@ -169,7 +169,7 @@ private fun MonthRibbon(month: LocalDate, today: LocalDate, txns: List<Txn>, due
     val say = "Spending by day. " + if (picked != null) "${picked.day} ${month.monthName} chosen." else "Highest day ${rupees(top)}."
 
     Column(Modifier.padding(horizontal = 20.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(118.dp).semantics { contentDescription = say }.pointerInput(month) {
+        Canvas(Modifier.fillMaxWidth().height(if (days.all { it.isEmpty() }) 34.dp else 118.dp).semantics { contentDescription = say }.pointerInput(month) {
             detectTapGestures { p -> onPick(month.clampDay((p.x / size.width * n).toInt().coerceIn(0, n - 1) + 1)) }
         }) {
             val slot = size.width / n
@@ -248,7 +248,12 @@ fun TxnRow(t: Txn, w: World, onClick: () -> Unit) {
     val from = w.account(t.accountId)?.name ?: channelName(t.channel)
     val unnamed = t.merchant == Matcher.UNNAMED
     Row(Modifier.fillMaxWidth().tap(onClick = onClick).padding(20.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        CategoryIcon(cat)
+        CategoryIcon(cat, icon = when {
+            t.kind != Kind.TRANSFER -> null
+            t.merchant == "Card bill" -> Ico.CreditCard
+            t.channel == Channel.CASH -> Ico.Banknote
+            else -> Ico.Repeat
+        })
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Txt(if (unnamed) "Who was this?" else t.merchant, Ui.t.name, if (unnamed) Ui.c.due else Ui.c.text, max = 1)
             Txt(t.note.ifBlank { from }, Ui.t.small, Ui.c.soft, max = 1)

@@ -108,11 +108,11 @@ private fun Ring(parts: List<Pair<String, Long>>, total: Long, w: World, modifie
             val at = Offset(width / 2, width / 2)
             drawArc(track, 0f, 360f, false, at, box, style = Stroke(width))
             var from = -90f
-            val gap = if (shown.size > 1) 9f else 0f // round ends reach past the slice
+            val gap = if (shown.size > 1) 15f else 0f // round ends reach past the slice
             shown.forEach { (c, v) ->
                 val deg = v / whole * 360f * sweep.value
-                if (deg > gap) drawArc(c, from + gap / 2, deg - gap, false, at, box, style = Stroke(width * 0.86f, cap = StrokeCap.Round))
-                else drawArc(c, from + deg * 0.2f, deg * 0.6f, false, at, box, style = Stroke(width * 0.86f))
+                if (deg > gap + 1) drawArc(c, from + gap / 2, deg - gap, false, at, box, style = Stroke(width * 0.86f, cap = StrokeCap.Round))
+                else drawArc(c, from + deg * 0.12f, deg * 0.76f, false, at, box, style = Stroke(width * 0.86f))
                 from += deg
             }
         }
@@ -131,11 +131,12 @@ private fun Compare(month: LocalDate, today: LocalDate, total: Long, w: World) {
     val before = w.confirmed.within(prev, if (now) prev.clampDay(today.day) else prev.clampDay(31)).spent()
     if (before <= 0) return
     val diff = total - before
-    val soFar = if (now && today.day < today.daysInMonth()) " by this day" else ""
+    val soFar = if (now && today.day < today.daysInMonth()) " so far" else ""
+    val same = abs(diff) * 100 < before * 3
     Row(Modifier.padding(20.dp, 4.dp).fillMaxWidth().glass().padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Icon(if (diff > 0) Ico.TrendingUp else Ico.ArrowDownLeft, null, tint = if (diff > 0) Ui.c.spend else Ui.c.left)
+        Icon(if (same) Ico.Same else if (diff > 0) Ico.TrendingUp else Ico.ArrowDownLeft, null, tint = if (same) Ui.c.info else if (diff > 0) Ui.c.spend else Ui.c.left)
         Txt(
-            if (abs(diff) * 100 < before * 3) "About the same as ${prev.monthName}$soFar" else "${money(abs(diff))} ${if (diff > 0) "more" else "less"} than in ${prev.monthName}$soFar",
+            if (same) "About the same as ${prev.monthName}$soFar" else "${money(abs(diff))} ${if (diff > 0) "more" else "less"} than in ${prev.monthName}$soFar",
             Ui.t.name,
         )
     }
