@@ -57,7 +57,7 @@ fun InsightsScreen(s: OutgoState, w: World) {
     val total = txns.spent()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset(), bottom = bottomInset())) {
         item {
-            Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 20.dp, end = if (month < today.firstOfMonth()) 8.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Txt("Insights", Ui.t.title, modifier = Modifier.weight(1f))
                 MonthSwitch(month, today) { month = it }
             }

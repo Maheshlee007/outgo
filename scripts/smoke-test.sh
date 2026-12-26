@@ -26,25 +26,8 @@ PY
 front() { adb shell dumpsys activity activities | grep -E "(topResumedActivity|mResumedActivity)" | grep -q $PKG; }
 open() { adb shell am start -W -n $PKG/.MainActivity >/dev/null; }
 notes() { adb shell dumpsys notification --noredact; }
-# sms FROM TEXT: from a bank's name, which the emulator's own "sms send" can't do, so the message is encoded here
-sms() { adb emu sms pdu "$(python3 - "$1" "$2" <<'PY'
-import sys, time
-GSM = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\x1bÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà"
-def pack(s):
-    bits = n = 0; out = []
-    for c in s:
-        bits |= GSM.index(c) << n; n += 7
-        while n >= 8: out.append(bits & 255); bits >>= 8; n -= 8
-    if n: out.append(bits & 255)
-    return bytes(out)
-who, text = sys.argv[1:]
-w = pack(who)
-t = time.gmtime()
-stamp = bytes(int(f"{v % 100:02d}"[::-1], 16) for v in (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)) + b"\0"
-sca = bytes.fromhex("07911989190000F0")
-print((sca + b"\x04" + bytes([len(w) * 2, 0xD0]) + w + b"\x00\x00" + stamp + bytes([len(text)]) + pack(text)).hex().upper())
-PY
-)"; }
+# sms TEXT: from a bank's 5-digit number. The emulator can't send from a name (it says OK to "sms pdu" and drops it); see "a named bank" below.
+sms() { adb emu sms send 57575 "$1"; }
 wait_note() { for _ in $(seq 25); do notes | grep -qF -- "$1" && return 0; sleep 2; done; fail "no notification saying '$1'"; }
 
 step "let the emulator settle"
@@ -64,8 +47,8 @@ tap "Start"; see "Nothing here yet"; shot 2-empty
 
 step "bank SMS while the app is closed: one notification, and the OTP is ignored"
 adb shell input keyevent HOME; sleep 1; adb shell am kill $PKG; sleep 2
-sms VM-HDFCBK "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 26/12/26 Ref 123456789012 Not You? Call 18002586161/SMS BLOCK UPI to 7308080808"
-sms VM-HDFCBK "123456 is your OTP for payment of Rs.999 at AMAZON. Do not share."
+sms "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 26/12/26 Ref 123456789012 Not You? Call 18002586161/SMS BLOCK UPI to 7308080808"
+sms "123456 is your OTP for payment of Rs.999 at AMAZON. Do not share."
 wait_note "₹250 to Swiggy"; sleep 4
 notes | grep -q "₹999" && fail "the OTP was taken for a payment"
 adb shell cmd statusbar expand-notifications; sleep 2; shot 3-notification
@@ -79,7 +62,7 @@ step "without SMS access, the messages app's notification does the job"
 adb shell pm revoke $PKG android.permission.RECEIVE_SMS; adb shell pm revoke $PKG android.permission.READ_SMS; sleep 3
 open; sleep 9 # time for the listener to connect again
 adb shell input keyevent HOME; sleep 1
-sms VK-CANBNK "Dear Customer, Acct XXX123 Dr. INR 260.00 on 06/07/26 to CITY CAFE; UPI: 223456789012; Bal INR 12,345.67.Not you? SMS BLOCKUPI to 9999999999-CanaraBank"
+sms "Dear Customer, Acct XXX123 Dr. INR 260.00 on 06/07/26 to CITY CAFE; UPI: 223456789012; Bal INR 12,345.67.Not you? SMS BLOCKUPI to 9999999999-CanaraBank"
 wait_note "₹260 to City Cafe"
 
 step "the same SMS read from the inbox is not a second payment"
@@ -88,6 +71,11 @@ open; see "City Cafe"; tap "Settings"; adb shell input swipe 540 1500 540 700; s
 tap "Find past payments"; see "payment"; shot 5-found
 adb shell input keyevent BACK; sleep 1; see "City Cafe"; grep -qF "more waiting" $OUT/ui.xml && fail "a payment was asked about twice"
 shot 6-ask; tap "Not an expense"; see "Left out"
+
+step "a named bank, missed while Android had the app stopped, is caught up on opening"
+adb shell am force-stop $PKG; adb root >/dev/null; sleep 3; adb wait-for-device
+adb shell "content insert --uri content://sms/inbox --bind address:s:VM-HDFCBK --bind date:l:$(date +%s)000 --bind body:s:'Sent Rs.180.00 From HDFC Bank A/C *1234 To CITY PHARMACY On 26/12/26 Ref 323456789012 Not You? Call 18002586161'"
+open; see "City Pharmacy"; see "₹180"; tap "Not an expense"; see "Left out"
 
 step "cash by hand"
 tap "Add an expense"; sleep 1; adb shell input text 40; adb shell input keyevent BACK; sleep 1; shot 7-form
