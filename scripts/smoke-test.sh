@@ -8,7 +8,7 @@ mkdir -p $OUT
 step() { echo "== $*"; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 fail() { echo "::error::$*"; shot failed; dump; adb logcat -b main,system,radio,crash -d > $OUT/logcat.txt; adb shell dumpsys notification --noredact > $OUT/notifications.txt; exit 1; }
-dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null > $OUT/ui.xml; }
+dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null | sed 's/&amp;/\&/g' > $OUT/ui.xml; }
 # see "text" [seconds]: wait until it is on screen
 see() { local end=$((SECONDS + ${2:-60})); while ((SECONDS < end)); do dump; grep -qF -- "$1" $OUT/ui.xml && return 0; sleep 2; done; fail "'$1' is not on screen"; }
 # tap "text": the last element with exactly this text or description
