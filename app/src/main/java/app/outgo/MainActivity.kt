@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -69,7 +70,7 @@ class MainActivity : FragmentActivity() {
         }
         onFolder = null
     }
-    fun pickFolder(then: (String, String) -> Unit) { onFolder = then; folder.launch(null) }
+    fun pickFolder(then: (String, String) -> Unit) { onFolder = then; folder.launch(DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

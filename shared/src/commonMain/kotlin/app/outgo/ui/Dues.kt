@@ -181,7 +181,7 @@ private fun LazyListScope.bills(s: OutgoState, w: World, today: LocalDate) {
     if (habits.isNotEmpty()) {
         item { SectionTitle("These seem to repeat", Modifier.padding(20.dp, 6.dp, 20.dp, 4.dp)) }
         items(habits.take(5), key = { "h" + it.key }) { HabitRow(it, s, w, today) }
-        if (w.bills.isNotEmpty()) item { SectionTitle("Your bills", Modifier.padding(20.dp, 14.dp, 20.dp, 4.dp), w.monthly().takeIf { it > 0 }?.let { "${money(it)} a month" }) }
+        if (w.bills.isNotEmpty()) item { SectionTitle("Your bills", Modifier.padding(20.dp, 14.dp, 20.dp, 4.dp), w.monthly().takeIf { it > 0 }?.let { "${money(it / 100 * 100)} a month" }) }
     }
     if (w.bills.isEmpty() && habits.isEmpty()) item { Empty(Ico.Receipt, "No bills to remember", "Rent, electricity, EMIs, subscriptions. Outgo reminds you before each one is due.") }
     items(w.bills, key = { it.id }) { b -> BillRow(b, s, w, today) }
@@ -199,7 +199,7 @@ private fun HabitRow(h: Habit, s: OutgoState, w: World, today: LocalDate) = Colu
         CategoryIcon(w.category(h.category))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Txt(h.merchant, Ui.t.name, max = 1)
-            Txt("Paid ${h.times} times, ${every(h.repeat)}. Next around ${h.next.short(today)}", Ui.t.small, Ui.c.soft)
+            Txt("Paid ${h.times} times, ${every(h.repeat)}. Next around ${h.next.short()}", Ui.t.small, Ui.c.soft)
         }
         Txt(money(h.amount), Ui.t.amount)
     }

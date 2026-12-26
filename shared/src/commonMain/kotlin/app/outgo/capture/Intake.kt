@@ -30,6 +30,7 @@ import app.outgo.data.WordRule
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlin.uuid.Uuid
 
 sealed interface Outcome {
@@ -272,7 +273,7 @@ class Intake(private val dao: OutgoDao) {
     private suspend fun inRupees(a: Found): Found {
         val (currency, sum) = (a.abroad ?: return a).split(' ')
         val rate = dao.setting(Keys.RATE + currency)?.toDoubleOrNull() ?: return a
-        return a.copy(amount = ((sum.toDoubleOrNull() ?: return a) * rate * 100).toLong())
+        return a.copy(amount = ((sum.toDoubleOrNull() ?: return a) * rate * 100).roundToLong())
     }
 
     private suspend fun categoryOf(merchant: String) = dao.rule(merchantKey(merchant))?.category ?: guessCategory(merchant)

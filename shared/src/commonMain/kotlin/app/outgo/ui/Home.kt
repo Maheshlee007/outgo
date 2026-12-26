@@ -138,6 +138,8 @@ private fun Headline(s: OutgoState, w: World, inMonth: List<Txn>, month: Period,
     Column(Modifier.padding(20.dp, 6.dp, 20.dp, 14.dp).fillMaxWidth()) {
         Txt(money(p.spent), Ui.t.hero, max = 1)
         val left = p.left
+        // The bills alone will use up what is left. "₹0 a day" would be true and no help.
+        val tight = now && left != null && left > 0 && bills > left
         when {
             left == null -> Txt(
                 if (now) "Set a monthly budget to see what's left" else "Spent in ${month.name(today)}", Ui.t.body, Ui.c.soft,
@@ -146,11 +148,12 @@ private fun Headline(s: OutgoState, w: World, inMonth: List<Txn>, month: Period,
             else -> Column(Modifier.clip(RoundedCornerShape(12.dp)).tap("Change budget") { s.sheet = Sheet.EditBudget }.padding(vertical = 8.dp)) {
                 Row {
                     Txt(if (left >= 0) "${money(left)} left" else "${money(-left)} over budget", Ui.t.name, if (left >= 0) Ui.c.left else Ui.c.spend)
-                    if (now && left > 0) Txt(", so about ${money((p.perDay ?: 0) / 100 * 100)} a day", Ui.t.body, Ui.c.soft)
+                    if (tight) Txt(", but ${money(bills)} of bills to come", Ui.t.body, Ui.c.due)
+                    else if (now && left > 0) Txt(", so about ${money((p.perDay ?: 0) / 100 * 100)} a day", Ui.t.body, Ui.c.soft)
                 }
-                if (now && left > 0 && bills > 0) Txt("with ${money(bills)} set aside for bills", Ui.t.small, Ui.c.soft)
+                if (now && left > 0 && bills > 0 && !tight) Txt("with ${money(bills)} set aside for bills", Ui.t.small, Ui.c.soft)
                 Spacer(Modifier.height(10.dp))
-                Meter(p.spent.toFloat() / (p.budget ?: 1).coerceAtLeast(1), if (left >= 0) Ui.c.left else Ui.c.spend)
+                Meter(p.spent.toFloat() / (p.budget ?: 1).coerceAtLeast(1), if (left < 0) Ui.c.spend else if (tight) Ui.c.due else Ui.c.left)
             }
         }
     }

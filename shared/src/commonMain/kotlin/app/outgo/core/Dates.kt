@@ -81,7 +81,7 @@ data class Period(val start: LocalDate, val end: LocalDate, val startDay: Int = 
     /** The same stretch of the month before: on the 5th day, a whole last month says nothing. */
     fun previousUntil(today: LocalDate): Period = previous().let { p -> if (today in this) p.copy(end = minOf(p.end, p.start.plusDays(start.daysUntil(today)))) else p }
     fun name(today: LocalDate): String =
-        if (startDay == 1) start.monthName + if (start.year != today.year) " ${start.year}" else "" else "${start.short()} to ${end.short(today)}"
+        if (startDay == 1) start.monthName + if (start.year != today.year) " ${start.year}" else "" else "${start.short()} to ${end.short(if (today in this) null else today)}"
     fun shortName(): String = (if (startDay == 1) start else end).monthName.take(3)
 }
 

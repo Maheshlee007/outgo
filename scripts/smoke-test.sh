@@ -10,14 +10,14 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 fail() { echo "::error::$*"; shot failed; dump; adb logcat -b main,system,radio,crash -d > $OUT/logcat.txt; adb shell dumpsys notification --noredact > $OUT/notifications.txt; exit 1; }
 dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null | sed 's/&amp;/\&/g' > $OUT/ui.xml; }
 # see "text" [seconds]: wait until it is on screen
-see() { local end=$((SECONDS + ${2:-60})); while ((SECONDS < end)); do dump; grep -qF -- "$1" $OUT/ui.xml && return 0; sleep 2; done; fail "'$1' is not on screen"; }
+see() { local end=$((SECONDS + ${2:-60})); while ((SECONDS < end)); do dump; grep -qiF -- "$1" $OUT/ui.xml && return 0; sleep 2; done; fail "'$1' is not on screen"; }
 # tap "text": the last element with exactly this text or description
 tap() { see "$1"; local xy; xy=$(python3 - "$1" $OUT/ui.xml <<'PY'
 import re, sys, html
 hit = None
 for node in re.findall(r"<node [^>]*>", open(sys.argv[2], encoding="utf8").read()):
     a = {k: html.unescape(v) for k, v in re.findall(r'([\w-]+)="([^"]*)"', node)}
-    if sys.argv[1] in (a.get("text"), a.get("content-desc")):
+    if sys.argv[1].lower() in ((a.get("text") or "").lower(), (a.get("content-desc") or "").lower()):
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", a["bounds"]))
         if x2 > x1 and y2 > y1: hit = ((x1 + x2) // 2, (y1 + y2) // 2)
 print(*hit if hit else ())
@@ -96,9 +96,37 @@ tap "Tea & café"; tap "Add"; see "₹290"; shot 8-home
 step "back leaves a screen before it leaves the app"
 tap "Insights"; see "Where it went"; shot 9-insights; adb shell input keyevent BACK; sleep 2; front || fail "Back left the app"
 
+down() { for _ in $(seq "$1"); do adb shell input swipe 540 1700 540 600 200; sleep 1; done; }
+
+step "a budget that runs over is said once, from the notification's Add"
+adb shell input keyevent BACK; open; tap "Settings"; down 1; tap "Monthly budget"; tap "Amount in rupees"; adb shell input text 300; adb shell input keyevent BACK; sleep 1; tap "Save budget"
+adb shell input keyevent HOME; sleep 1
+sms "Sent Rs.120.00 From HDFC Bank A/C *1234 To ZUDIO On 26/12/26 Ref 423456789012 Not You? Call 18002586161/SMS BLOCK UPI to 7308080808"
+wait_note "₹120 to Zudio"; adb shell cmd statusbar expand-notifications; sleep 2; tap "Add"; adb shell cmd statusbar collapse
+wait_note "Your monthly budget is over its limit"
+
+step "a backup lands in the folder you pick, and is whole"
+open; sleep 1; dump; grep -qF 'content-desc="Settings"' $OUT/ui.xml || { adb shell input keyevent BACK; sleep 1; }
+tap "Settings"; down 4; tap "Backup every day"; tap "Choose a folder"; sleep 2; shot 11-picker; tap "Use this folder"; tap "Allow"
+tap "Save one now"; see "Backup saved"; shot 12-backup
+adb shell "cat /sdcard/Documents/outgo-daily-*" > $OUT/backup.json; python3 -c 'import json,sys; b=json.load(open(sys.argv[1],encoding="utf8")); assert b["app"]=="outgo" and len([t for t in b["txns"] if t["status"]=="CONFIRMED"])==3, b' $OUT/backup.json || fail "the backup is not whole"
+rm $OUT/backup.json; adb shell input keyevent BACK; adb shell input keyevent BACK
+
+# The launcher differs per Android version, so this only takes pictures; look at them.
+step "the widget"
+( fail() { echo "widget: $*"; shot 13-widget-failed; exit 1; }
+  adb shell input keyevent HOME; sleep 1; adb shell input swipe 540 1000 540 1000 1500; sleep 1; tap "Widgets"; sleep 2; down 1; tap "Outgo"; sleep 2; shot 13-widget-picker
+  xy=$(python3 - $OUT/ui.xml <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding="utf8").read()
+hit = [m for n in re.findall(r"<node [^>]*>", s) if "3 × 1" in n or "3 wide by 1 high" in n for m in [re.findall(r"\d+", re.search(r'bounds="([^"]*)"', n).group(1))]]
+print((int(hit[-1][0]) + int(hit[-1][2])) // 2, int(hit[-1][1]) - 120) if hit else None
+PY
+); [ -n "$xy" ] && adb shell input draganddrop $xy 540 1000 2500; sleep 3; shot 14-widget-home )
+
 step "restart, then update over the top: everything is still there"
-adb shell am force-stop $PKG; open; see "Swiggy"; see "₹290"
+adb shell am force-stop $PKG; open; see "Swiggy"; see "₹410"
 adb install -r "$APK" || fail "update in place"
-open; see "Swiggy"; see "₹290"; shot 10-after-update
+open; see "Swiggy"; see "₹410"; shot 10-after-update
 adb logcat -d | grep -E "FATAL EXCEPTION|not recorded" -A8 && fail "a crash or a lost payment in the log"
 echo "== all passed"

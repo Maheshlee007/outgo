@@ -124,8 +124,11 @@ suspend fun checkHealth(app: App) {
     )
     if (lost.isEmpty()) {
         Notifier.cancelTrouble(app)
-        had.edit().putBoolean("sms", now.sms).putBoolean("alerts", now.alerts).apply()
-    } else Notifier.trouble(app, lost.joinToString(" and "))
+        had.edit().putBoolean("sms", now.sms).putBoolean("alerts", now.alerts).remove("told").apply()
+    } else lost.joinToString(" and ").let { what ->
+        // Once. It may have been turned off on purpose, and the app's first screen says it as well.
+        if (had.getString("told", null) != what) { Notifier.trouble(app, what); had.edit().putString("told", what).apply() }
+    }
 }
 
 suspend fun checkBudgets(app: App) {
