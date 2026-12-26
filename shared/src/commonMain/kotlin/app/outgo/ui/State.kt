@@ -1,0 +1,255 @@
+package app.outgo.ui
+
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.room3.withWriteTransaction
+import app.outgo.capture.Matcher
+import app.outgo.core.BUILT_IN
+import app.outgo.core.Category
+import app.outgo.core.Due
+import app.outgo.core.comingUp
+import app.outgo.core.merchantKey
+import app.outgo.core.nextDue
+import app.outgo.core.nowMs
+import app.outgo.core.toDate
+import app.outgo.core.noonMs
+import app.outgo.core.startMs
+import app.outgo.data.Account
+import app.outgo.data.Backup
+import app.outgo.data.Bill
+import app.outgo.data.Budget
+import app.outgo.data.CardPayment
+import app.outgo.data.CustomCategory
+import app.outgo.data.Keys
+import app.outgo.data.Kind
+import app.outgo.data.Loan
+import app.outgo.data.LoanPayment
+import app.outgo.data.MerchantRule
+import app.outgo.data.OutgoDb
+import app.outgo.data.Repeat
+import app.outgo.data.Setting
+import app.outgo.data.Status
+import app.outgo.data.Txn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlin.uuid.Uuid
+
+/** Everything in the database, as one snapshot. */
+data class World(
+    val txns: List<Txn>, val accounts: List<Account>, val rules: Map<String, MerchantRule>, val budgets: Map<String, Long>,
+    val custom: List<CustomCategory>, val bills: List<Bill>, val loans: List<Loan>, val loanPayments: List<LoanPayment>,
+    val cardPayments: List<CardPayment>, val settings: Map<String, String>,
+) {
+    val confirmed = txns.filter { it.status == Status.CONFIRMED }
+    val pending = txns.filter { it.status == Status.PENDING }
+    val categories: List<Category> = BUILT_IN + custom.map { Category(it.id, it.label, it.icon, it.color) }
+    private val byId = categories.associateBy { it.id }
+    fun category(id: String): Category = byId[id] ?: byId.getValue("other")
+    fun account(id: String?): Account? = accounts.firstOrNull { it.id == id }
+    fun on(key: String) = settings[key] == "1"
+    fun dues(today: LocalDate, days: Int): List<Due> = comingUp(bills, accounts, txns, cardPayments, loans, loanPayments, today, days)
+}
+
+sealed interface Route {
+    data object Home : Route
+    data object Activity : Route
+    data object Insights : Route
+    data object Dues : Route
+    data object Inbox : Route
+    data object Settings : Route
+    data class Card(val accountId: String) : Route
+    data class Person(val name: String) : Route
+}
+
+sealed interface Sheet {
+    /** [txn] null means a new expense. */
+    data class Edit(val txn: Txn?) : Sheet
+    data class EditBill(val bill: Bill?) : Sheet
+    data class EditLoan(val loan: Loan?, val person: String = "", val fromTxn: Txn? = null) : Sheet
+    data class PayLoan(val loan: Loan, val left: Long) : Sheet
+    data class EditAccount(val account: Account?) : Sheet
+    data object EditBudget : Sheet
+    data object WatchApps : Sheet
+}
+
+class Notice(val text: String, val action: String? = null, val onAction: () -> Unit = {})
+
+class OutgoState(private val db: OutgoDb, private val scope: CoroutineScope, val platform: Platform) {
+    private val dao = db.dao()
+
+    /** Null until the first read, so nothing is drawn as "zero spent" for a moment. */
+    val world: StateFlow<World?> = combine(
+        combine(dao.txns(), dao.accounts(), dao.rules(), dao.budgets()) { t, a, r, b -> Four(t, a, r, b) },
+        combine(dao.categories(), dao.bills(), dao.loans(), dao.loanPayments()) { c, b, l, p -> Four(c, b, l, p) },
+        dao.cardPayments(), dao.settings(),
+    ) { x, y, cards, settings ->
+        World(
+            x.a, x.b, x.c.associateBy { it.key }, x.d.associate { it.category to it.amount }, y.a, y.b, y.c, y.d, cards,
+            settings.associate { it.key to it.value },
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    private class Four<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+    // ---- where you are ----
+    val stack = mutableStateListOf<Route>(Route.Home)
+    var sheet by mutableStateOf<Sheet?>(null)
+    var notice by mutableStateOf<Notice?>(null)
+    var access by mutableStateOf(platform.access())
+    val here: Route get() = stack.last()
+
+    fun open(r: Route) { if (here != r) stack.add(r) }
+    fun tab(r: Route) { stack.clear(); stack.add(Route.Home); if (r != Route.Home) stack.add(r) }
+    val canGoBack: Boolean get() = sheet != null || stack.size > 1
+    fun back() { if (sheet != null) sheet = null else if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun refreshAccess() { access = platform.access() }
+
+    /** A tap on "₹250 paid to Swiggy" in the notification shade lands on that payment. */
+    fun openPayment(id: String) = scope.launch { dao.txn(id)?.let { sheet = Sheet.Edit(it) } }
+
+    private fun write(done: Notice? = null, block: suspend () -> Unit) = scope.launch {
+        try {
+            block()
+            if (done != null) notice = done
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            notice = Notice("That wasn't saved. Check that the phone has free space and try again.")
+        }
+    }
+
+    // ---- payments ----
+    /** Saves an edited or new payment, and learns the shop's category from it. */
+    fun saveTxn(t: Txn, alwaysAdd: Boolean? = null) {
+        val was = world.value?.txns?.firstOrNull { it.id == t.id }
+        val saved = t.copy(status = Status.CONFIRMED, edited = true, maybeSameAs = null, updatedAt = nowMs())
+        write(Notice(if (was?.status == Status.CONFIRMED) "Saved" else "Added")) {
+            db.withWriteTransaction {
+                dao.save(saved)
+                learn(was, saved, alwaysAdd)
+            }
+        }
+        sheet = null
+    }
+
+    private suspend fun learn(was: Txn?, t: Txn, alwaysAdd: Boolean?) {
+        // Keyed by the name the alert used, so "Ravi Stores" renamed to "Milk" is "Milk" next time too.
+        val seenAs = was?.merchant?.takeIf { it != Matcher.UNNAMED && was.sources.isNotEmpty() } ?: t.merchant
+        val key = merchantKey(seenAs)
+        if (key.length < 2 || t.merchant == Matcher.UNNAMED) return
+        val old = dao.rule(key)
+        val renamed = if (was != null && was.sources.isNotEmpty() && t.merchant != seenAs) t.merchant else old?.name
+        val rule = MerchantRule(key, t.category, renamed, alwaysAdd ?: old?.alwaysAdd ?: false)
+        if (rule != old) dao.save(rule)
+    }
+
+    fun accept(t: Txn) = write(Notice("Added ${t.merchant}", "Undo") { restore(t) }) {
+        dao.save(t.copy(status = Status.CONFIRMED, maybeSameAs = null, updatedAt = nowMs()))
+    }
+
+    fun dismiss(t: Txn) {
+        sheet = null
+        write(Notice("Left out", "Undo") { restore(t) }) { dao.save(t.copy(status = Status.DISMISSED, updatedAt = nowMs())) }
+    }
+
+    /** "Same payment": the later alert's details go to the first entry and the second entry goes away. */
+    fun merge(t: Txn) = write(Notice("Kept as one payment")) {
+        val first = t.maybeSameAs?.let { dao.txn(it) } ?: return@write
+        db.withWriteTransaction {
+            dao.save(first.copy(
+                ref = first.ref ?: t.ref, bank = first.bank ?: t.bank, last4 = first.last4 ?: t.last4, accountId = first.accountId ?: t.accountId,
+                sources = (first.sources.split(',') + t.sources.split(',')).filter { it.isNotEmpty() }.distinct().joinToString(","),
+            ))
+            dao.deleteTxn(t.id)
+        }
+    }
+
+    fun notSame(t: Txn) = write { dao.save(t.copy(maybeSameAs = null)) }
+
+    fun delete(t: Txn) {
+        sheet = null
+        // One found in an alert is hidden, not erased, or its late email would bring it back.
+        write(Notice("Deleted ${t.merchant}", "Undo") { restore(t) }) {
+            if (t.sources.isEmpty()) dao.deleteTxn(t.id) else dao.save(t.copy(status = Status.DISMISSED, updatedAt = nowMs()))
+        }
+    }
+
+    private fun restore(t: Txn) { write { dao.save(t) } }
+
+    // ---- accounts, bills, people ----
+    fun saveAccount(a: Account) { sheet = null; write(Notice("Saved")) { dao.save(a) } }
+    fun deleteAccount(a: Account) {
+        sheet = null
+        if (here is Route.Card) back()
+        write(Notice("Removed ${a.name}. Its payments are kept.")) {
+            db.withWriteTransaction { dao.forgetAccount(a.id); dao.deleteCardPayments(a.id); dao.deleteAccount(a.id) }
+        }
+    }
+
+    fun cardPaid(a: Account, statement: LocalDate) = write(Notice("Marked as paid")) {
+        dao.save(CardPayment(a.id, statement.startMs(), nowMs()))
+    }
+
+    fun saveBill(b: Bill) { sheet = null; write(Notice("Saved")) { dao.save(b) } }
+    fun deleteBill(b: Bill) { sheet = null; write(Notice("Deleted ${b.name}", "Undo") { write { dao.save(b) } }) { dao.deleteBill(b.id) } }
+
+    /** Paying a bill moves it to its next date. [record] also adds the expense, unless the bank's alert already did. */
+    fun billPaid(b: Bill, record: Boolean) = write(Notice(if (record) "Paid, and added to expenses" else "Marked as paid")) {
+        val now = nowMs()
+        val next = nextDue(b.dueAt.toDate(), b.repeat, b.anchorDay)
+        db.withWriteTransaction {
+            if (next == null) dao.deleteBill(b.id) else dao.save(b.copy(dueAt = next.noonMs(), lastPaidAt = now))
+            if (record) dao.save(Txn(newId(), b.amount, b.name, now, category = b.category, accountId = b.accountId, edited = true))
+        }
+    }
+
+    fun saveLoan(l: Loan) { sheet = null; write(Notice("Saved")) { dao.save(l) } }
+    fun deleteLoan(l: Loan) { sheet = null; write(Notice("Deleted")) { db.withWriteTransaction { dao.deleteLoanPayments(l.id); dao.deleteLoan(l.id) } } }
+    fun payLoan(l: Loan, amount: Long, at: Long) { sheet = null; write(Notice("Saved")) { dao.save(LoanPayment(newId(), l.id, amount, at)) } }
+
+    fun setBudget(category: String, amount: Long?) = write { if (amount == null) dao.deleteBudget(category) else dao.save(Budget(category, amount)) }
+    fun addCategory(label: String, icon: String, color: Long, then: (String) -> Unit) = write {
+        val c = CustomCategory(newId(), label.trim(), icon, color)
+        dao.save(c)
+        then(c.id)
+    }
+
+    fun set(key: String, value: String) = write { dao.save(Setting(key, value)) }
+    fun toggle(key: String) = set(key, if (world.value?.on(key) == true) "0" else "1")
+
+    // ---- files ----
+    fun exportBackup() = write { platform.saveFile("outgo-backup-${nowMs().toDate()}.json", "application/json", Backup.export(dao)) }
+    fun exportCsv() = write {
+        val w = world.value ?: return@write
+        platform.saveFile("outgo-expenses-${nowMs().toDate()}.csv", "text/csv", Backup.csv(w.confirmed, w.accounts) { w.category(it).label })
+    }
+
+    fun importBackup() = platform.openFile { text ->
+        scope.launch {
+            notice = try {
+                val b = Backup.parse(text)
+                db.withWriteTransaction { Backup.restore(dao, b) }
+                Notice("Restored ${b.txns.size} payments and ${b.loans.size} loans")
+            } catch (e: IllegalArgumentException) {
+                Notice(e.message ?: "This file can't be read.")
+            }
+        }
+    }
+
+    fun readOldSms() = platform.readOldSms(30) { n ->
+        notice = Notice(if (n == 0) "No new payments in the last 30 days" else "Found $n payments. They are waiting in your inbox.")
+    }
+
+    companion object {
+        fun newId() = Uuid.random().toString()
+        fun blank() = Txn(newId(), 0, "", nowMs(), kind = Kind.SPEND)
+        fun blankBill(today: LocalDate) = Bill(newId(), "", 0, today.noonMs(), Repeat.MONTHLY, today.day)
+    }
+}
