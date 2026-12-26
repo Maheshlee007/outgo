@@ -72,7 +72,7 @@ class Intake(private val dao: OutgoDao) {
             }
             readBalance(alert.text, alert.sender)?.let { b ->
                 note(alert, Fate.BALANCE, b.balance, b.bank, last4 = b.last4)
-                dao.accountList().firstOrNull { it.last4 == b.last4 && it.kind == AccountKind.BANK && (it.bank == null || it.bank == b.bank) }?.let { settle(it, b.balance, alert.at) }
+                dao.accountList().firstOrNull { it.last4 == b.last4 && it.kind == AccountKind.BANK && (it.bank == null || it.bank == b.bank) }?.let { settle(it, b.balance, minOf(b.at ?: alert.at, alert.at)) }
                 return Outcome.Ignored
             }
         }
@@ -82,7 +82,9 @@ class Intake(private val dao: OutgoDao) {
 
     private suspend fun saveMandate(m: Mandate, alert: Alert): Bill? {
         val key = merchantKey(m.name)
-        val old = dao.billList().firstOrNull { b -> m.number != null && b.mandate == m.number || (b.payee ?: merchantKey(b.name)) == key }
+        val old = dao.billList().let { all ->
+            all.firstOrNull { m.number != null && it.mandate == m.number } ?: all.firstOrNull { (it.payee ?: merchantKey(it.name)) == key && (it.mandate == null || m.number == null) }
+        }
         if (m.stopped) { old?.let { dao.save(it.copy(autopay = false)) }; return null }
         // A set-up message without a date can't be put on a calendar, unless the bill is already there.
         val due = m.next ?: old?.dueAt ?: return null
@@ -101,7 +103,8 @@ class Intake(private val dao: OutgoDao) {
 
     private suspend fun paid(alert: Alert, read: Found): Outcome {
         // The same SMS is delivered once and can be read again from the inbox later. An app may post the same words twice for two payments.
-        val print = if (alert.source == "sms") fingerprint(alert) else null
+        // A mail app posts an unread mail again when the next one arrives.
+        val print = if (alert.source == "sms" || alert.source == "email") fingerprint(alert) else null
         if (print != null && dao.hasRead(print)) return Outcome.Ignored
 
         val words = dao.wordRuleList().firstOrNull { it.fits(alert.text, read.merchant) }
@@ -112,11 +115,13 @@ class Intake(private val dao: OutgoDao) {
         }
 
         val me = dao.setting(Keys.ME).orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        if (read.kind == Kind.INCOME) incoming(alert, read, me)?.let { return it }
+        if (read.kind == Kind.INCOME) incoming(alert, read, me, print)?.let { return it }
         // The credit may have come first. With the same reference it is your own money on its way between your accounts.
         val arrived = if (read.kind != Kind.SPEND || read.amount == 0L) emptyList()
         else dao.seenBetween(alert.at - HOUR, alert.at + HOUR).filter { it.fate == Fate.INCOME && it.amount == read.amount }
-        val own = read.kind == Kind.SPEND && (isMe(me, read.merchant, alert.text) || read.ref != null && arrived.any { it.ref == read.ref })
+        val credit = read.ref?.takeIf { read.kind == Kind.SPEND }?.let { r -> dao.near(alert.at - HOUR, alert.at + HOUR, r).firstOrNull { it.ref == r && it.kind == Kind.INCOME && it.amount == read.amount } }
+        if (credit != null) dao.save(credit.copy(status = Status.DISMISSED)) // one move, not money in and money out
+        val own = read.kind == Kind.SPEND && (credit != null || isMe(me, read.merchant, alert.text) || read.ref != null && arrived.any { it.ref == read.ref })
         val a = inRupees(read).let { it.copy(kind = words?.kind ?: if (own) Kind.TRANSFER else it.kind) }
 
         val outcome = record(a, alert.source, words?.category)
@@ -124,7 +129,7 @@ class Intake(private val dao: OutgoDao) {
         val elsewhere = arrived.any { it.last4 != null && a.last4 != null && it.last4 != a.last4 }
         val done = when (outcome) {
             is Outcome.Asked -> after(outcome.txn, a, elsewhere).let { (t, bill) -> Outcome.Asked(t, bill) }
-            is Outcome.Added -> after(outcome.txn, a, elsewhere).let { (t, bill) -> Outcome.Added(t, bill) }
+            is Outcome.Added -> after(outcome.txn, a, elsewhere).let { (t, bill) -> if (t.status == Status.PENDING) Outcome.Asked(t, bill) else Outcome.Added(t, bill) }
             else -> outcome
         }
         note(alert, when (done) { is Outcome.Asked -> Fate.ASKED; is Outcome.Added -> Fate.ADDED; else -> Fate.JOINED }, a)
@@ -133,12 +138,13 @@ class Intake(private val dao: OutgoDao) {
     }
 
     /** Money coming in. Returns what became of it, or null when it is to be recorded like any payment. */
-    private suspend fun incoming(alert: Alert, a: Found, me: List<String>): Outcome? {
+    private suspend fun incoming(alert: Alert, a: Found, me: List<String>, print: Long?): Outcome? {
         val again = known(alert)
         val around = dao.near(a.at - HOUR, a.at + HOUR, a.ref).filter { it.amount == a.amount && it.kind == Kind.SPEND && it.status != Status.DISMISSED }
         val twin = a.ref?.let { r -> around.firstOrNull { it.ref == r } }
         if (twin != null || isMe(me, a.merchant, "")) {
             if (twin != null && !again) dao.save(twin.copy(kind = Kind.TRANSFER, hint = null))
+            if (print != null) dao.save(ReadSms(print))
             note(alert, Fate.OWN, a)
             stated(a, alert.at)
             return Outcome.Ignored
@@ -148,6 +154,7 @@ class Intake(private val dao: OutgoDao) {
             val loan = dao.loanList().firstOrNull { it.direction == LoanDirection.LENT && samePerson(it.person, a.merchant) && it.remaining(paid) >= a.amount }
             if (loan != null) {
                 val o = record(a, alert.source, null, loan)
+                if (print != null) dao.save(ReadSms(print))
                 note(alert, if (o is Outcome.Joined) Fate.JOINED else Fate.ASKED, a)
                 stated(a, alert.at)
                 return o
@@ -162,29 +169,31 @@ class Intake(private val dao: OutgoDao) {
         return Outcome.Ignored
     }
 
-    private suspend fun record(a: Found, source: String, category: String?, loan: Loan? = null): Outcome {
+    private suspend fun record(read: Found, source: String, category: String?, loan: Loan? = null): Outcome {
+        val rule = read.merchant?.let { dao.rule(merchantKey(it)) }
+        // Compared by the name you gave it, or every renamed shop would look like two payments.
+        val a = read.copy(merchant = rule?.name ?: read.merchant)
         val seen = dao.near(a.at - Matcher.LATE, a.at + Matcher.LATE, a.ref)
         val verdict = Matcher.judge(seen, a, source)
         if (verdict is Verdict.Same) {
             val account = verdict.txn.accountId ?: accountFor(a)?.id
             val full = Matcher.complete(verdict.txn, a, source).copy(accountId = account)
             // A shop's name may only arrive with the second alert; file it properly then.
-            val filed = if (!full.edited && full.merchant != verdict.txn.merchant) full.copy(category = category ?: categoryOf(full.merchant)) else full
+            val filed = if (!full.edited && full.merchant != verdict.txn.merchant) full.copy(category = category ?: rule?.category ?: categoryOf(full.merchant)) else full
             if (filed != verdict.txn) dao.save(filed)
             return Outcome.Joined(filed)
         }
 
-        val rule = a.merchant?.let { dao.rule(merchantKey(it)) }
         val unsure = verdict as? Verdict.Unsure
         val auto = unsure == null && loan == null && a.abroad == null && (rule?.alwaysAdd == true || dao.setting(Keys.AUTO_ADD) == "1")
         val txn = Txn(
             id = newId(),
             amount = a.amount,
-            merchant = rule?.name ?: a.merchant ?: Matcher.UNNAMED,
+            merchant = a.merchant ?: Matcher.UNNAMED,
             at = a.at,
             kind = a.kind,
             status = if (auto) Status.CONFIRMED else Status.PENDING,
-            category = category ?: rule?.category ?: a.merchant?.let(::guessCategory) ?: "other",
+            category = category ?: rule?.category ?: read.merchant?.let(::guessCategory) ?: "other",
             accountId = accountFor(a)?.id,
             channel = a.channel,
             ref = a.ref, bank = a.bank, last4 = a.last4,
@@ -215,10 +224,15 @@ class Intake(private val dao: OutgoDao) {
             if (t != new) dao.save(t)
         }
         // A late alert explains money the balance already said was gone.
-        val gap = t.accountId?.takeIf { t.kind == Kind.SPEND || t.kind == Kind.TRANSFER }?.let { dao.gaps(it) }?.firstOrNull { it.at >= t.at && it.at - t.at < 10 * DAY && it.amount >= t.amount }
-        if (gap != null) { if (gap.amount - t.amount <= 1_00) dao.deleteTxn(gap.id) else dao.save(gap.copy(amount = gap.amount - t.amount)) }
+        val gaps = t.accountId?.takeIf { t.amount > 0 && (t.kind == Kind.SPEND || t.kind == Kind.TRANSFER) }?.let { dao.gaps(it) }.orEmpty().filter { it.at >= t.at && it.at - t.at < 10 * DAY }
+        val open = gaps.firstOrNull { it.status == Status.PENDING }
+        if (open != null) { if (open.amount - t.amount <= 1_00) dao.deleteTxn(open.id) else dao.save(open.copy(amount = open.amount - t.amount)) }
+        // You already said what the missing money was. Only you can tell whether this is it.
+        else gaps.firstOrNull { it.amount == t.amount && t.maybeSameAs == null }?.let { t = t.copy(maybeSameAs = it.id, status = Status.PENDING, autoAdded = false); dao.save(t) }
 
-        val bill = if (t.hint == Hint.OWN) null else billPaidBy(t, dao.billList())
+        // Looked for by the name in the alert first: you may have renamed the shop but not the bill, or the other way round.
+        val bills = dao.billList()
+        val bill = if (t.hint == Hint.OWN) null else (a.merchant?.let { billPaidBy(t.copy(merchant = it), bills) } ?: billPaidBy(t, bills))
         if (bill != null) bill.paid(t.at, if (near(t.amount, bill.amount, 5)) bill.amount else t.amount).let { if (it == null) dao.deleteBill(bill.id) else dao.save(it) }
         return t to bill
     }
@@ -239,10 +253,10 @@ class Intake(private val dao: OutgoDao) {
             val seen = dao.near(before, at, null)
             val other = dao.seenBetween(before + 1, at).filter { it.last4 == a.last4 }
                 .sumOf { s -> when (s.fate) { Fate.INCOME, Fate.OWN -> s.amount ?: 0L; Fate.NEVER -> -(s.amount ?: 0L); else -> 0L } }
-            val gone = unexplained(a, balance, at, seen, other)
-            // Typed in by hand without an account: that is the missing one.
-            val byHand = seen.any { it.accountId == null && it.kind == Kind.SPEND && near(it.amount, gone, 1) }
-            if (gone > 1_00 && !byHand) dao.save(
+            // Payments whose account nobody knows, from an app's alert or typed in. They may be the missing ones, so they are not asked about.
+            val loose = seen.filter { it.accountId == null && it.at > before && it.kind == Kind.SPEND && it.channel != Channel.CASH && it.status != Status.DISMISSED }.sumOf { it.amount }
+            val gone = unexplained(a, balance, at, seen, other) - loose
+            if (gone > 1_00) dao.save(
                 Txn(
                     newId(), gone, Matcher.UNNAMED, at, status = Status.PENDING, accountId = a.id, channel = Channel.OTHER, bank = a.bank, last4 = a.last4,
                     sources = FROM_BALANCE, hint = Hint.GAP, note = "Between ${before.toDate().short()} and ${at.toDate().short()}",
@@ -265,7 +279,7 @@ class Intake(private val dao: OutgoDao) {
     /** FNV-1a. The minute is part of it, because some banks send word for word the same text for two payments. */
     private fun fingerprint(a: Alert): Long {
         var h = -3750763034362895579L
-        for (c in "${a.sender}|${a.text}|${a.stamp / 60_000}") h = (h xor c.code.toLong()) * 1099511628211L
+        for (c in "${a.sender}|${a.text}|${a.stamp / if (a.source == "email") DAY else 60_000L}") h = (h xor c.code.toLong()) * 1099511628211L
         return h
     }
 
@@ -288,7 +302,7 @@ class Intake(private val dao: OutgoDao) {
         val same = all.filter { it.bank == bank && it.kind == kind }
         // A debit card's digits are not the account's, and some alerts give no digits at all.
         if ((a.last4 == null || a.debitCard) && same.size == 1) return same[0]
-        if (a.last4 == null || !make) return null
+        if (a.last4 == null || a.debitCard || !make) return null
         return Account(
             id = newId(),
             name = bank + if (a.creditCard) " credit card" else "",

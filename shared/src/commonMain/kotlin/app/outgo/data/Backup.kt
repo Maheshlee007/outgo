@@ -74,6 +74,8 @@ data class BackupFile(
     val cardPayments: List<CardPayment> = emptyList(),
     val settings: List<Setting> = emptyList(),
     val wordRules: List<WordRule> = emptyList(),
+    /** Messages already dealt with, as fingerprints, so that reading the inbox on a new phone does not add them again. */
+    val prints: List<Long> = emptyList(),
 )
 
 /** Locks a backup with a password, or opens one. AES-256-GCM with a key made slowly from the password, so guessing is slow too. */
@@ -91,7 +93,7 @@ object Backup {
             txns = dao.txns().first(), accounts = dao.accountList(), rules = dao.rules().first(), budgets = dao.budgets().first(),
             categories = dao.categories().first(), bills = dao.billList(), loans = dao.loanList(), loanPayments = dao.loanPaymentList(),
             cardPayments = dao.cardPaymentList(), settings = dao.settings().first().filter { !Keys.local(it.key) },
-            wordRules = dao.wordRuleList(),
+            wordRules = dao.wordRuleList(), prints = dao.prints(),
         ),
     )
 
@@ -117,7 +119,13 @@ object Backup {
         b.cardPayments.forEach { dao.save(it) }
         b.settings.filter { !Keys.local(it.key) }.forEach { dao.save(it) }
         b.wordRules.forEach { dao.save(it) }
-        b.txns.forEach { dao.save(it) }
+        b.prints.forEach { dao.save(ReadSms(it)) }
+        // The same alert may have been read here first, under another id. The backup's entry has what you did to it.
+        val here = dao.txns().first().filter { it.sources.isNotEmpty() }.groupBy { Triple(it.at, it.amount, it.kind) }
+        b.txns.forEach { t ->
+            if (t.sources.isNotEmpty()) here[Triple(t.at, t.amount, t.kind)]?.filter { it.id != t.id && b.txns.none { x -> x.id == it.id } }?.forEach { dao.deleteTxn(it.id) }
+            dao.save(t)
+        }
     }
 
     // SplitTrip keeps rupees as decimals and its own category names. Trips stay in SplitTrip for now.

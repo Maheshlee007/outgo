@@ -246,7 +246,9 @@ class OutgoState(private val db: OutgoDb, private val scope: CoroutineScope, val
     fun delete(t: Txn) {
         sheet = null
         // One found in an alert is hidden, not erased, or its late email would bring it back.
-        write(Notice("Deleted ${t.merchant}", "Undo") { restore(t) }) {
+        val owed = owedFor(listOf(t))
+        write(Notice("Deleted ${t.merchant}", "Undo") { restore(t); write { owed.forEach { dao.save(it) } } }) {
+            dao.deleteSplit(t.id)
             if (t.sources.isEmpty()) dao.deleteTxn(t.id) else dao.save(t.copy(status = Status.DISMISSED, updatedAt = nowMs()))
         }
     }
@@ -284,7 +286,12 @@ class OutgoState(private val db: OutgoDb, private val scope: CoroutineScope, val
     private fun count(l: List<Txn>) = if (l.size == 1) "1 payment" else "${l.size} payments"
     fun categorise(l: List<Txn>, category: String) = many(l, "Changed ${count(l)}") { it.copy(category = category, updatedAt = nowMs()) }
     fun countAs(l: List<Txn>, kind: Kind) = many(l, "Changed ${count(l)}") { it.copy(kind = kind, hint = null, updatedAt = nowMs()) }
-    fun deleteAll(l: List<Txn>) = many(l, "Deleted ${count(l)}") { it.copy(status = Status.DISMISSED, updatedAt = nowMs()) }
+    fun deleteAll(l: List<Txn>) {
+        val owed = owedFor(l)
+        write(Notice("Deleted ${count(l)}", "Undo") { restore(l); write { owed.forEach { dao.save(it) } } }) {
+            db.withWriteTransaction { l.forEach { dao.deleteSplit(it.id); dao.save(it.copy(status = Status.DISMISSED, updatedAt = nowMs())) } }
+        }
+    }
     fun putBack(t: Txn) = write(Notice("Put back")) { dao.save(t.copy(status = Status.CONFIRMED, hint = null, maybeSameAs = null, updatedAt = nowMs())) }
 
     fun addSeveral(l: List<Pair<String, Long>>) {
@@ -306,10 +313,18 @@ class OutgoState(private val db: OutgoDb, private val scope: CoroutineScope, val
         write(Notice("Split. Your share is ${rupees(t.amount - shares.sumOf { it.second })}")) {
             db.withWriteTransaction {
                 dao.save(t.copy(othersShare = shares.sumOf { it.second }, status = Status.CONFIRMED, edited = true, hint = null, maybeSameAs = null, updatedAt = nowMs()))
-                shares.forEach { (who, sum) -> dao.save(Loan(newId(), who, LoanDirection.LENT, sum, t.at, note = t.merchant.takeUnless { it == Matcher.UNNAMED }.orEmpty())) }
+                dao.deleteSplit(t.id)
+                shares.forEach { (who, sum) -> dao.save(Loan("${t.id}/$who", who, LoanDirection.LENT, sum, t.at, note = t.merchant.takeUnless { it == Matcher.UNNAMED }.orEmpty())) }
             }
         }
     }
+
+    /** Nobody owes you for this after all. */
+    fun unsplit(t: Txn) {
+        sheet = null
+        write(Notice("All of it is yours again")) { db.withWriteTransaction { dao.deleteSplit(t.id); dao.save(t.copy(othersShare = 0, updatedAt = nowMs())) } }
+    }
+    private fun owedFor(l: List<Txn>) = world.value?.loans.orEmpty().filter { o -> l.any { o.id.startsWith(it.id + "/") } }
 
     // ---- rules and repeats ----
     fun saveRule(r: WordRule) { sheet = null; write(Notice("Saved")) { dao.save(r) } }

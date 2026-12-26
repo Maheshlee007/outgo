@@ -71,5 +71,5 @@ private fun day(s: String): Long? {
 
 actual fun readBalance(text: String, sender: String): Stated? = BankParserFactory.getParsers(sender).firstNotNullOfOrNull { p ->
     (p as? BaseIndianBankParser)?.let { runCatching { it.parseBalanceUpdate(text) }.getOrNull() }
-        ?.let { b -> b.accountLast4?.let { Stated(b.bankName, it, b.balance.paise()) } }
+        ?.let { b -> b.accountLast4?.let { Stated(b.bankName, it, b.balance.paise(), b.asOfDate?.atZone(java.time.ZoneId.systemDefault())?.toInstant()?.toEpochMilli()) } }
 }

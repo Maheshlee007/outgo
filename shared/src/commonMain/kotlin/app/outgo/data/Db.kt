@@ -19,8 +19,8 @@ interface OutgoDao {
     @Query("SELECT * FROM txn WHERE at BETWEEN :from AND :to OR (ref IS NOT NULL AND ref = :ref)") suspend fun near(from: Long, to: Long, ref: String?): List<Txn>
     @Upsert suspend fun save(t: Txn)
     @Query("DELETE FROM txn WHERE id = :id") suspend fun deleteTxn(id: String)
-    /** Money the balance says is gone and no alert explained yet. */
-    @Query("SELECT * FROM txn WHERE accountId = :account AND hint = 'GAP' AND status = 'PENDING'") suspend fun gaps(account: String): List<Txn>
+    /** Entries made because the balance said money was gone. */
+    @Query("SELECT * FROM txn WHERE accountId = :account AND sources = 'balance' AND status != 'DISMISSED'") suspend fun gaps(account: String): List<Txn>
     @Query("UPDATE txn SET accountId = NULL WHERE accountId = :id") suspend fun forgetAccount(id: String)
 
     @Query("SELECT * FROM account ORDER BY sort, name") fun accounts(): Flow<List<Account>>
@@ -55,6 +55,8 @@ interface OutgoDao {
     @Query("SELECT * FROM loan") suspend fun loanList(): List<Loan>
     @Upsert suspend fun save(l: Loan)
     @Query("DELETE FROM loan WHERE id = :id") suspend fun deleteLoan(id: String)
+    /** What others owe for one split payment. Their part payments stay, for Undo. */
+    @Query("DELETE FROM loan WHERE id LIKE :txn || '/%'") suspend fun deleteSplit(txn: String)
     @Query("DELETE FROM loan_payment WHERE loanId = :id") suspend fun deleteLoanPayments(id: String)
     @Query("SELECT * FROM loan_payment ORDER BY at") fun loanPayments(): Flow<List<LoanPayment>>
     @Query("SELECT * FROM loan_payment") suspend fun loanPaymentList(): List<LoanPayment>
@@ -67,6 +69,7 @@ interface OutgoDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM read_sms WHERE print = :print)") suspend fun hasRead(print: Long): Boolean
     @Upsert suspend fun save(r: ReadSms)
+    @Query("SELECT print FROM read_sms") suspend fun prints(): List<Long>
 
     @Query("SELECT * FROM seen_alert ORDER BY at DESC LIMIT 200") fun seenAlerts(): Flow<List<SeenAlert>>
     @Query("SELECT * FROM seen_alert WHERE at BETWEEN :from AND :to") suspend fun seenBetween(from: Long, to: Long): List<SeenAlert>

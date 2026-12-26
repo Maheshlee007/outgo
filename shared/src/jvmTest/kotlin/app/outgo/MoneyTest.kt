@@ -232,6 +232,95 @@ class MoneyTest {
         assertEquals(setOf(Fate.CODE, Fate.FAILED), log.keys - Fate.ASKED - Fate.UNREAD)
     }
 
+    // ---- found by review ----
+
+    private fun phonepe(text: String, at: Long = T0) = take(text, "com.phonepe.app", at, "app:com.phonepe.app")
+    private fun upi(who: String, amount: String, ref: String, at: Long = T0) = take("Sent Rs.$amount\nFrom HDFC Bank A/C *1234\nTo $who\nOn 26/12/26\nRef $ref\nNot You?\nCall 18002586161", at = at)
+    private fun accounts() = runBlocking { dao.accountList() }
+
+    @Test fun theAppsAlertBeatsTheSms() {
+        kotakDebit("100.00", "10000.00", T0 - DAY)
+        phonepe("Paid ₹500 to Zudio", T0 + 2_000)
+        kotakDebit("500.00", "9500.00", T0)
+        assertTrue(all().none { it.hint == Hint.GAP }, "nothing is missing")
+        assertEquals(2, all().size)
+        assertEquals(9_500_00L, balanceOf(accounts().single(), all()), "taken off once")
+    }
+
+    @Test fun aRenamedShopIsStillOneShop() {
+        runBlocking { dao.save(MerchantRule("ravistores", "groceries", name = "Milk")); dao.save(Bill("b", "Ravi Stores", 60_00, T0 + DAY, Repeat.MONTHLY, 27)) }
+        val first = assertIs<Outcome.Asked>(upi("RAVI STORES", "60.00", "634512987001"))
+        assertEquals("Milk" to "b", first.txn.merchant to first.paid?.id)
+        assertIs<Outcome.Joined>(phonepe("Paid ₹60 to Ravi Stores", T0 + 3_000))
+        assertEquals("groceries", all().single().category)
+    }
+
+    @Test fun readingACreditAgainChangesNothing() {
+        set(Keys.TRACK_INCOME, "1")
+        take(hdfcOut)
+        repeat(2) { take(kotakIn, "JD-KOTAKB-S", T0 + MIN) }
+        assertEquals(Kind.TRANSFER, all().single().kind)
+    }
+
+    @Test fun theCreditCameFirstAndWasRecorded() {
+        set(Keys.TRACK_INCOME, "1"); set(Keys.AUTO_ADD, "1")
+        take(kotakIn, "JD-KOTAKB-S")
+        take(hdfcOut, at = T0 + MIN)
+        assertEquals(listOf(Kind.TRANSFER), all().filter { it.status == Status.CONFIRMED }.map { it.kind })
+    }
+
+    @Test fun teaAgainAfterLunch() {
+        upi("TEA STALL", "20.00", "634512987001")
+        assertIs<Outcome.Asked>(phonepe("Paid ₹20 to Tea Stall", T0 + 240 * MIN))
+        assertEquals(2, all().size)
+    }
+
+    @Test fun anInvestmentIsNotAlsoSpending() {
+        runBlocking { dao.save(Txn("i", 5_000_00, "Groww", T0, kind = Kind.TRANSFER, status = Status.CONFIRMED, sources = "sms")) }
+        assertIs<Outcome.Joined>(phonepe("Paid ₹5,000 to Groww", T0 + 5_000))
+        assertEquals(0, all().spent())
+    }
+
+    @Test fun missingMoneyThatWasThereAllAlong() {
+        kotakDebit("100.00", "10000.00", T0)
+        phonepe("Paid ₹20 to Tea Stall", T0 + DAY); phonepe("Paid ₹35 to Auto", T0 + DAY + 60 * MIN)
+        kotakDebit("200.00", "9745.00", T0 + 2 * DAY)
+        assertTrue(all().none { it.hint == Hint.GAP }, "the two small ones are known, only not from where")
+        kotakDebit("100.00", "9145.00", T0 + 3 * DAY)
+        assertEquals(500_00L, all().single { it.hint == Hint.GAP }.amount)
+        // You say what it was, and then its alert comes.
+        all().single { it.hint == Hint.GAP }.let { runBlocking { dao.save(it.copy(merchant = "Doctor", status = Status.CONFIRMED, hint = null, edited = true)) } }
+        val late = assertIs<Outcome.Asked>(kotakDebit("500.00", "9245.00", T0 + 2 * DAY + 60 * MIN)).txn
+        assertEquals("Doctor", all().single { it.id == late.maybeSameAs }.merchant)
+    }
+
+    @Test fun aCorrectedAmountStaysCorrected() {
+        upi("SWIGGY", "250.00", "634512987010")
+        all().single().let { runBlocking { dao.save(it.copy(amount = 200_00, edited = true, status = Status.CONFIRMED)) } }
+        take("HDFC Bank. Rs.250.00 has been debited from account 1234 to VPA swiggy@hdfcbank SWIGGY on 26-12-26. Your UPI transaction reference number is 634512987010.", "com.google.android.gm", T0 + 60 * MIN, "email")
+        assertEquals(200_00L, all().single().amount)
+    }
+
+    @Test fun twoAutopaysAtOneShop() {
+        fun google(amount: String, umn: String) = take("E-Mandate! Rs.$amount will be deducted on 03/01/27, 09:00:00 For Google Play mandate UMN $umn@hdfcbank Maintain Balance -HDFC Bank")
+        google("130.00", "aaa111"); google("1950.00", "bbb222")
+        assertEquals(listOf(130_00L, 1_950_00L), runBlocking { dao.billList() }.map { it.amount }.sorted())
+    }
+
+    @Test fun aBackupOntoAPhoneThatReadItsInboxFirst() = runBlocking {
+        upi("SWIGGY", "250.00", "634512987010")
+        dao.save(all().single().copy(merchant = "Dinner", edited = true))
+        val file = app.outgo.data.Backup.export(dao)
+        val other = Room.inMemoryDatabaseBuilder<OutgoDb>().setDriver(BundledSQLiteDriver()).build()
+        try {
+            val sms = Alert("sms", "VM-HDFCBK-S", "Sent Rs.250.00\nFrom HDFC Bank A/C *1234\nTo SWIGGY\nOn 26/12/26\nRef 634512987010\nNot You?\nCall 18002586161", T0)
+            Intake(other.dao()).receive(sms)
+            app.outgo.data.Backup.restore(other.dao(), app.outgo.data.Backup.parse(file))
+            Intake(other.dao()).receive(sms)
+            assertEquals("Dinner", other.dao().txns().first().single().merchant)
+        } finally { other.close() }
+    }
+
     // ---- what comes next ----
 
     @Test fun findsWhatRepeats() {

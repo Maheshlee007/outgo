@@ -30,7 +30,7 @@ object Matcher {
 
     fun judge(seen: List<Txn>, a: Found, source: String): Verdict {
         // Both sides of a transfer between your own accounts carry one reference, so the direction must agree too.
-        a.ref?.let { r -> seen.firstOrNull { it.ref == r && it.amount == a.amount && it.abroad == a.abroad && comesIn(it.kind) == comesIn(a.kind) }?.let { return Verdict.Same(it) } }
+        a.ref?.let { r -> seen.firstOrNull { it.ref == r && (it.amount == a.amount || it.edited && r.length == 12) && it.abroad == a.abroad && comesIn(it.kind) == comesIn(a.kind) }?.let { return Verdict.Same(it) } }
 
         val fits = seen.filter { possible(it, a) }.sortedBy { abs(it.at - a.at) }
         fits.firstOrNull { clearlySame(it, a, source) }?.let { return Verdict.Same(it) }
@@ -42,7 +42,7 @@ object Matcher {
 
     /** Nothing about the two rules out that they are one payment. */
     private fun possible(t: Txn, a: Found): Boolean {
-        if (t.amount != a.amount || t.kind != a.kind || t.abroad != a.abroad) return false
+        if (t.amount != a.amount || comesIn(t.kind) != comesIn(a.kind) || t.abroad != a.abroad) return false
         if (abs(t.at - a.at) > LATE) return false
         val (r1, r2) = t.ref to a.ref
         // An app's own order number and the bank's 12 digits can both belong to one payment, so only like is compared with like.
@@ -59,7 +59,7 @@ object Matcher {
             t.seenBy(source) -> names == Names.ALIKE && gap <= REPOST && (a.ref == null || a.ref == t.ref)
             // Typed in by hand moments ago, and now the bank confirms it.
             t.sources.isEmpty() -> gap <= WINDOW && names != Names.DIFFERENT
-            names == Names.ALIKE -> true
+            names == Names.ALIKE -> gap <= WINDOW || source == "email" || t.seenBy("email")
             names == Names.UNKNOWN -> gap <= WINDOW
             else -> false
         }
@@ -92,6 +92,9 @@ object Matcher {
             bank = t.bank ?: a.bank,
             last4 = t.last4 ?: a.last4,
             hint = t.hint.takeUnless { it == Hint.GAP },
+            // The app's alert can beat the SMS by seconds. The earlier time is right, and a balance stated then already includes it.
+            at = if (t.edited && t.at - a.at > WINDOW) t.at else minOf(t.at, a.at),
+            kind = if (t.kind == Kind.SPEND && a.kind == Kind.TRANSFER && !t.edited) Kind.TRANSFER else t.kind,
             sources = (t.sources.split(',') + source).filter { it.isNotEmpty() }.distinct().joinToString(","),
         )
     }

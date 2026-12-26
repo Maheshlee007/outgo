@@ -54,8 +54,8 @@ object Notifier {
         when (o) {
             Outcome.Ignored -> {}
             is Outcome.Autopay -> autopay(c, o.bill)
-            is Outcome.Asked -> c.nm.notify(o.txn.id.hashCode(), payment(c, o.txn, asking = true, paid = o.paid, quick = quickCategory(c, o.txn)))
-            is Outcome.Added -> c.nm.notify(o.txn.id.hashCode(), payment(c, o.txn, asking = false, paid = o.paid))
+            is Outcome.Asked -> { o.paid?.let { c.nm.cancel(it.id.hashCode()) }; c.nm.notify(o.txn.id.hashCode(), payment(c, o.txn, asking = true, paid = o.paid, quick = quickCategory(c, o.txn))) }
+            is Outcome.Added -> { o.paid?.let { c.nm.cancel(it.id.hashCode()) }; c.nm.notify(o.txn.id.hashCode(), payment(c, o.txn, asking = false, paid = o.paid)) }
             // A second alert may know the name the first one lacked. Correct what is on screen, without a sound.
             is Outcome.Joined -> if (c.nm.activeNotifications.any { it.id == o.txn.id.hashCode() })
                 c.nm.notify(o.txn.id.hashCode(), payment(c, o.txn, asking = o.txn.status == Status.PENDING))
@@ -142,7 +142,7 @@ object Notifier {
             d.id.hashCode(),
             NotificationCompat.Builder(c, DUE).setSmallIcon(R.drawable.ic_stat).setColor(0xFFFF7F6B.toInt())
                 .setContentTitle(title).setContentText(rupees(d.amount) + if (byItself) ", taken by itself. Keep enough in the account." else "").setAutoCancel(true)
-                .apply { if (d.type == Due.Type.BILL && !byItself) addAction(0, "It is paid", act(c, d.id, ActionReceiver.PAID)) }
+                .apply { if (d.type == Due.Type.BILL && !byItself) addAction(0, "It is paid", act(c, d.id, ActionReceiver.PAID, due = d.on.toEpochDays())) }
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setContentIntent(open(c, d.id.hashCode(), MainActivity.DUES, null)).build(),
         )
@@ -155,8 +155,8 @@ object Notifier {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun act(c: Context, id: String, action: String, category: String? = null) = PendingIntent.getBroadcast(
-        c, (id + category).hashCode(), Intent(c, ActionReceiver::class.java).setAction(action).putExtra(MainActivity.ID, id).putExtra(ActionReceiver.CATEGORY, category),
+    private fun act(c: Context, id: String, action: String, category: String? = null, due: Long = 0) = PendingIntent.getBroadcast(
+        c, (id + category).hashCode(), Intent(c, ActionReceiver::class.java).setAction(action).putExtra(MainActivity.ID, id).putExtra(ActionReceiver.CATEGORY, category).putExtra(ActionReceiver.DUE, due),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 }
@@ -171,7 +171,7 @@ class ActionReceiver : BroadcastReceiver() {
         context.app.scope.launch {
             try {
                 val dao = context.app.db.dao()
-                if (intent.action == PAID) dao.billList().firstOrNull { it.id == id }?.let { b -> b.paid(nowMs())?.let { dao.save(it) } ?: dao.deleteBill(b.id) }
+                if (intent.action == PAID) dao.billList().firstOrNull { it.id == id && it.dueAt.toDate().toEpochDays() == intent.getLongExtra(DUE, 0) }?.let { b -> // not one already moved on b.paid(nowMs())?.let { dao.save(it) } ?: dao.deleteBill(b.id) }
                 else dao.txn(id)?.let { t ->
                     dao.save(t.copy(status = status, category = category ?: t.category, maybeSameAs = null, hint = null, updatedAt = nowMs()))
                     if (category != null) merchantKey(t.merchant).let { k -> dao.save((dao.rule(k) ?: MerchantRule(k, category)).copy(category = category)) }
@@ -187,5 +187,6 @@ class ActionReceiver : BroadcastReceiver() {
         const val LEAVE = "app.outgo.LEAVE_PAYMENT"
         const val PAID = "app.outgo.BILL_PAID"
         const val CATEGORY = "category"
+        const val DUE = "due"
     }
 }

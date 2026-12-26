@@ -178,7 +178,7 @@ fun ColumnScope.EditSheet(given: Txn?, s: OutgoState, w: World) {
             if (t.othersShare == 0L) GlassButton("Split with others", Modifier.fillMaxWidth(), Ico.Users) { s.sheet = Sheet.Split(built()) }
             else Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt("Others owe you ${money(t.othersShare)} of this. It is under Dues, People.", Ui.t.body, Ui.c.soft, Modifier.weight(1f))
-                GlassButton("All mine") { s.saveTxn(built().copy(othersShare = 0)) }
+                GlassButton("All mine") { s.unsplit(built()) }
             }
         }
         if (isNew) GlassButton("Several at once", Modifier.fillMaxWidth(), Ico.Plus) { s.sheet = Sheet.Several }
