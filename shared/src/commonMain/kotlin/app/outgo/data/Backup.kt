@@ -28,8 +28,11 @@ object Keys {
     /** "0" turns bill and lending reminders off. */
     const val REMIND = "remind"
 
+    /** When the SMS inbox was last read, so a message missed while the app was stopped is found on the next open. */
+    const val SMS_SEEN = "smsSeenAt"
+
     /** These describe this phone, not your money, so a backup leaves them out. */
-    val LOCAL = setOf(APP_LOCK, WELCOMED)
+    val LOCAL = setOf(APP_LOCK, WELCOMED, SMS_SEEN)
 }
 
 @Serializable

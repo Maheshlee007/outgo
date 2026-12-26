@@ -79,6 +79,12 @@ data class Due(val id: String, val type: Type, val title: String, val amount: Lo
     enum class Type { BILL, CARD, LENT, BORROWED }
 }
 
+/** Worth a notification today: the day you asked for, the day itself, and three days of nagging when it is late. */
+fun remindToday(d: Due, daysBefore: Int, today: LocalDate): Boolean {
+    val left = (d.on.toEpochDays() - today.toEpochDays()).toInt()
+    return left == daysBefore || left in -3..0
+}
+
 /** Everything unpaid from any time in the past up to [days] ahead, soonest first. */
 fun comingUp(
     bills: List<Bill>, accounts: List<Account>, txns: List<Txn>, cardPayments: List<CardPayment>,

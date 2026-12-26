@@ -83,7 +83,7 @@ fun SettingsScreen(s: OutgoState, w: World) {
                 Line()
                 RowItem(Ico.Receipt, "Save as a spreadsheet", "CSV, for Excel or Google Sheets") { s.exportCsv() }
             }
-            Txt("Outgo has no internet permission. Your messages and payments can't leave this phone unless you save or share a file yourself.", Ui.t.small, Ui.c.soft, Modifier.padding(20.dp, 12.dp))
+            Txt("Outgo has no internet permission, so it can't send your messages or payments anywhere. They are only copied when you save or share a file, or by Android's own encrypted phone backup if you use it.", Ui.t.small, Ui.c.soft, Modifier.padding(20.dp, 12.dp))
             Txt("Outgo ${p.version}", Ui.t.small, Ui.c.faint, Modifier.padding(horizontal = 20.dp))
         }
     }
@@ -124,5 +124,17 @@ fun Welcome(s: OutgoState) {
             GlassButton("I have a backup from Outgo or SplitTrip", Modifier.padding(top = 18.dp).fillMaxWidth(), Ico.Download) { s.importBackup() }
         }
         MainButton(if (s.access.nothing) "Start without these" else "Start", Modifier.fillMaxWidth().padding(vertical = 18.dp)) { s.set(Keys.WELCOMED, "1") }
+    }
+}
+
+@Composable
+fun LockScreen(theme: String?, onUnlock: () -> Unit) = OutgoTheme(theme) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), Alignment.Center) {
+        Backdrop(Modifier.fillMaxSize())
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Icon(Ico.Lock, null, size = 40.dp)
+            Txt("Outgo is locked", Ui.t.title)
+            MainButton("Unlock", onClick = onUnlock)
+        }
     }
 }

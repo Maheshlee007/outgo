@@ -54,6 +54,9 @@ interface OutgoDao {
     @Upsert suspend fun save(p: CardPayment)
     @Query("DELETE FROM card_payment WHERE accountId = :id") suspend fun deleteCardPayments(id: String)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM read_sms WHERE print = :print)") suspend fun hasRead(print: Long): Boolean
+    @Upsert suspend fun save(r: ReadSms)
+
     @Query("SELECT * FROM setting") fun settings(): Flow<List<Setting>>
     @Query("SELECT value FROM setting WHERE `key` = :key") suspend fun setting(key: String): String?
     @Upsert suspend fun save(s: Setting)
@@ -62,7 +65,7 @@ interface OutgoDao {
 @Database(
     entities = [
         Txn::class, Account::class, MerchantRule::class, Budget::class, CustomCategory::class, Bill::class,
-        Loan::class, LoanPayment::class, CardPayment::class, Setting::class,
+        Loan::class, LoanPayment::class, CardPayment::class, Setting::class, ReadSms::class,
     ],
     version = 1,
     exportSchema = false,

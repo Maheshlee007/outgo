@@ -8,6 +8,7 @@ import app.outgo.data.Channel
 import app.outgo.data.Keys
 import app.outgo.data.Kind
 import app.outgo.data.OutgoDao
+import app.outgo.data.ReadSms
 import app.outgo.data.Status
 import app.outgo.data.Txn
 import kotlinx.coroutines.sync.Mutex
@@ -34,7 +35,19 @@ class Intake(private val dao: OutgoDao) {
     suspend fun receive(alert: Alert): Outcome {
         val found = AlertReader.read(alert) ?: return Outcome.Ignored
         if (found.kind == Kind.INCOME && dao.setting(Keys.TRACK_INCOME) != "1") return Outcome.Ignored
-        return door.withLock { record(found, alert.source) }
+        return door.withLock {
+            // The same SMS is delivered once and can be read again from the inbox later. An app may post the same words twice for two payments.
+            val print = if (alert.source == "sms") fingerprint(alert) else null
+            if (print != null && dao.hasRead(print)) return@withLock Outcome.Ignored
+            record(found, alert.source).also { if (print != null) dao.save(ReadSms(print)) }
+        }
+    }
+
+    /** FNV-1a. The minute is part of it, because some banks send word for word the same text for two payments. */
+    private fun fingerprint(a: Alert): Long {
+        var h = -3750763034362895579L
+        for (c in "${a.sender}|${a.text}|${a.at / 60_000}") h = (h xor c.code.toLong()) * 1099511628211L
+        return h
     }
 
     private suspend fun record(a: Found, source: String): Outcome {

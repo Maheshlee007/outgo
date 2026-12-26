@@ -118,7 +118,7 @@ private fun Screen(r: Route, s: OutgoState, w: World) = when (r) {
 }
 
 @Composable
-private fun SheetContent(sheet: Sheet, s: OutgoState, w: World) = when (sheet) {
+private fun ColumnScope.SheetContent(sheet: Sheet, s: OutgoState, w: World) = when (sheet) {
     is Sheet.Edit -> EditSheet(sheet.txn, s, w)
     is Sheet.EditBill -> BillSheet(sheet.bill, s, w)
     is Sheet.EditLoan -> LoanSheet(sheet, s, w)
@@ -174,7 +174,7 @@ private fun RowScope.Tab(icon: ImageVector, label: String, s: OutgoState, r: Rou
 }
 
 @Composable
-private fun BottomSheet(sheet: Sheet?, haze: HazeState, onClose: () -> Unit, content: @Composable (Sheet) -> Unit) {
+private fun BottomSheet(sheet: Sheet?, haze: HazeState, onClose: () -> Unit, content: @Composable ColumnScope.(Sheet) -> Unit) {
     // Keeps showing the last sheet while it slides away.
     var shown by remember { mutableStateOf(sheet) }
     if (sheet != null) shown = sheet

@@ -244,7 +244,7 @@ class OutgoState(private val db: OutgoDb, private val scope: CoroutineScope, val
     }
 
     fun readOldSms() = platform.readOldSms(30) { n ->
-        notice = Notice(if (n == 0) "No new payments in the last 30 days" else "Found $n payments. They are waiting in your inbox.")
+        notice = Notice(if (n == 0) "No new payments in the last 30 days" else if (n == 1) "Found 1 payment" else "Found $n payments")
     }
 
     companion object {

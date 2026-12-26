@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="add" android:enabled="true" android:icon="@drawable/ic_add" android:shortcutShortLabel="@string/add_expense">
+        <intent android:action="app.outgo.ADD" android:targetPackage="app.outgo" android:targetClass="app.outgo.MainActivity" />
+    </shortcut>
+</shortcuts>

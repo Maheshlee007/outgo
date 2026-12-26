@@ -125,6 +125,10 @@ data class LoanPayment(@PrimaryKey val id: String, val loanId: String, val amoun
 @Entity(tableName = "card_payment", primaryKeys = ["accountId", "statementAt"])
 data class CardPayment(val accountId: String, val statementAt: Long, val paidAt: Long)
 
+/** A bank SMS already dealt with, by fingerprint, so reading the inbox again finds only what was missed. */
+@Entity(tableName = "read_sms")
+data class ReadSms(@PrimaryKey val print: Long)
+
 @Serializable
 @Entity(tableName = "setting")
 data class Setting(@PrimaryKey val key: String, val value: String)

@@ -177,6 +177,15 @@ class CaptureTest {
         assertTrue(all().all { it.accountId == a.id })
     }
 
+    @Test fun readingTheInboxAgainFindsNothingNew() {
+        // No reference number and no name: only the message itself can tell.
+        val m = sms("Rs.1000.00 debited from your Kotak Bank AC X4444 on 15-10-25. Avl Bal Rs.10000.00", from = "JD-KOTAKB-S")
+        assertIs<Outcome.Asked>(take(m))
+        assertIs<Outcome.Ignored>(take(m))
+        assertIs<Outcome.Asked>(take(m.copy(at = T0 + 30 * MIN)))
+        assertEquals(2, all().size)
+    }
+
     @Test fun incomeOnlyWhenAsked() {
         val credit = sms("Received Rs.250.00 in your Kotak Bank AC X3333 from john.doe@oksbi on 14-10-25.UPI Ref 222222222222.", from = "JD-KOTAKB-S")
         assertIs<Outcome.Ignored>(take(credit))
