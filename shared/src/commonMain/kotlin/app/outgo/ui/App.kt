@@ -98,7 +98,7 @@ fun OutgoApp(s: OutgoState, today: LocalDate = nowMs().toDate()) {
                         AnimatedContent(s.here, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }) { r -> Screen(r, s, w) }
                     }
                     // Keeps the clock readable when a screen has scrolled under it.
-                    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).frosted(haze).background(Ui.c.base.copy(alpha = 0.4f)))
+                    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).frosted(haze).background(Brush.verticalGradient(listOf(Ui.c.base.copy(alpha = 0.5f), Color.Transparent))))
                     NavBar(s, haze, Modifier.align(Alignment.BottomCenter))
                     BottomSheet(s.sheet, haze, { focus.clearFocus(); s.sheet = null }) { SheetContent(it, s, w) }
                 }
