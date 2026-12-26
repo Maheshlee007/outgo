@@ -67,7 +67,9 @@ class AlertListener : NotificationListenerService() {
 
         val x = sbn.notification.extras ?: return
         val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val body = (x.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: x.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        // A messages app puts the whole conversation in the expanded text, old OTPs included; its short text is the newest message alone.
+        val keys = listOf(Notification.EXTRA_BIG_TEXT, Notification.EXTRA_TEXT).let { if (sms) it.reversed() else it }
+        val body = keys.firstNotNullOfOrNull { x.getCharSequence(it) }?.toString().orEmpty()
         val subject = if (mail) x.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().takeIf { it !in body }.orEmpty() else ""
         val alert = when {
             sms -> Alert("sms", title, body, sbn.postTime)
