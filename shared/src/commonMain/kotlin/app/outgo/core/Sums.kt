@@ -65,7 +65,7 @@ const val WITHDRAWAL = "Cash withdrawal"
  */
 fun balanceOf(a: Account, txns: List<Txn>): Long? {
     val base = a.balance ?: return null
-    val since = txns.filter { it.at > (a.balanceAt ?: 0) && (it.status != Status.DISMISSED || it.sources.isNotEmpty()) && it.hint != Hint.GAP } // "not an expense" still left the account
+    val since = txns.filter { it.at > (a.balanceAt ?: 0) && (it.status != Status.DISMISSED || it.sources.isNotEmpty() && it.maybeSameAs == null) && it.hint != Hint.GAP } // "not an expense" still left the account
     val moved = since.filter { it.accountId == a.id }.sumOf { it.out(a.kind == AccountKind.CREDIT_CARD) }
     val filled = if (a.kind == AccountKind.CASH) since.filter { it.isWithdrawal && it.accountId != a.id }.sumOf { it.amount } else 0
     return base - moved + filled

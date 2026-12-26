@@ -40,7 +40,7 @@ data class Found(
 class Mandate(val name: String, val amount: Long, val next: Long?, val number: String?, val last4: String?, val stopped: Boolean)
 
 /** A message that only says what is in an account. */
-class Stated(val bank: String, val last4: String, val balance: Long, /** "As on", when it says so. */ val at: Long? = null)
+class Stated(val bank: String, val last4: String, val balance: Long)
 
 /** [known] is true when the sender is a bank we have a parser for, even if this message is not a payment. */
 class BankRead(val known: Boolean, val found: Found?)

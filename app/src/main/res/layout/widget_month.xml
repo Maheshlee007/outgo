@@ -20,6 +20,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
+            android:text="@string/widget_month"
             android:textColor="#B4C0E4"
             android:textSize="13sp" />
 
@@ -32,6 +33,7 @@
             android:autoSizeTextType="uniform"
             android:fontFamily="sans-serif-black"
             android:maxLines="1"
+            android:text="₹••••"
             android:textColor="#F3F6FF"
             android:textSize="28sp" />
 
@@ -66,5 +68,6 @@
         android:background="@drawable/widget_add"
         android:contentDescription="@string/add_expense"
         android:padding="12dp"
-        android:src="@drawable/ic_add" />
+        android:src="@drawable/ic_add"
+        android:tint="#1B0B12" />
 </LinearLayout>

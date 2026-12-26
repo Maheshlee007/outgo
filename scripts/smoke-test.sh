@@ -122,7 +122,7 @@ s = open(sys.argv[1], encoding="utf8").read()
 hit = [m for n in re.findall(r"<node [^>]*>", s) if "3 × 1" in n or "3 wide by 1 high" in n for m in [re.findall(r"\d+", re.search(r'bounds="([^"]*)"', n).group(1))]]
 print((int(hit[-1][0]) + int(hit[-1][2])) // 2, int(hit[-1][1]) - 120) if hit else None
 PY
-); [ -n "$xy" ] && adb shell input draganddrop $xy 540 1000 2500; sleep 3; shot 14-widget-home )
+); [ -n "$xy" ] && adb shell "input motionevent DOWN $xy; sleep 2; input motionevent MOVE 540 1600; sleep 1; input motionevent MOVE 540 1100; sleep 1; input motionevent MOVE 540 1000; sleep 2; input motionevent UP 540 1000"; sleep 4; shot 14-widget-home )
 
 step "restart, then update over the top: everything is still there"
 adb shell am force-stop $PKG; open; see "Swiggy"; see "₹410"

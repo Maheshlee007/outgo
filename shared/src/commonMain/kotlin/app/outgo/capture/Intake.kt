@@ -72,7 +72,7 @@ class Intake(private val dao: OutgoDao) {
             }
             readBalance(alert.text, alert.sender)?.let { b ->
                 note(alert, Fate.BALANCE, b.balance, b.bank, last4 = b.last4)
-                dao.accountList().firstOrNull { it.last4 == b.last4 && it.kind == AccountKind.BANK && (it.bank == null || it.bank == b.bank) }?.let { settle(it, b.balance, minOf(b.at ?: alert.at, alert.at)) }
+                dao.accountList().firstOrNull { it.last4 == b.last4 && it.kind == AccountKind.BANK && (it.bank == null || it.bank == b.bank) }?.let { settle(it, b.balance, alert.at) }
                 return Outcome.Ignored
             }
         }
