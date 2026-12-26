@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,6 +97,8 @@ fun OutgoApp(s: OutgoState, today: LocalDate = nowMs().toDate()) {
                         Backdrop(Modifier.fillMaxSize())
                         AnimatedContent(s.here, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }) { r -> Screen(r, s, w) }
                     }
+                    // Keeps the clock readable when a screen has scrolled under it.
+                    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).frosted(haze).background(Ui.c.base.copy(alpha = 0.4f)))
                     NavBar(s, haze, Modifier.align(Alignment.BottomCenter))
                     BottomSheet(s.sheet, haze, { focus.clearFocus(); s.sheet = null }) { SheetContent(it, s, w) }
                 }

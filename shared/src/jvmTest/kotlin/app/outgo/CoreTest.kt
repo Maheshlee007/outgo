@@ -58,7 +58,7 @@ class CoreTest {
     @Test fun categories() {
         val want = mapOf(
             "Swiggy Instamart" to "groceries", "SWIGGY LIMITED" to "food", "swiggy@axb" to "food", "JioMart" to "groceries", "Jio Prepaid" to "bills",
-            "Tea Stall" to "cafe", "Chaitanya Rao" to "other", "Uber India Systems" to "transport", "Apollo Pharmacy" to "health", "Ravi Kumar" to "other",
+            "Tea Stall" to "cafe", "CITY CAFE" to "cafe", "Chaitanya Rao" to "other", "Uber India Systems" to "transport", "Apollo Pharmacy" to "health", "Ravi Kumar" to "other",
             "Republic Traders" to "other", "HP Petrol Pump" to "fuel", "AMAZON" to "shopping", "Netflix Entertainment Ser" to "subscriptions",
         )
         assertEquals(want, want.mapValues { guessCategory(it.key) })

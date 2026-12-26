@@ -73,8 +73,10 @@ adb shell input keyevent BACK; sleep 1; see "City Cafe"; grep -qF "more waiting"
 shot 6-ask; tap "Not an expense"; see "Left out"
 
 step "a named bank, missed while Android had the app stopped, is caught up on opening"
-adb shell am force-stop $PKG; adb root >/dev/null; sleep 3; adb wait-for-device
+adb shell am force-stop $PKG
+adb shell cmd appops set com.android.shell WRITE_SMS allow # else Android drops the write without a word
 adb shell "content insert --uri content://sms/inbox --bind address:s:VM-HDFCBK --bind date:l:$(date +%s)000 --bind body:s:'Sent Rs.180.00 From HDFC Bank A/C *1234 To CITY PHARMACY On 26/12/26 Ref 323456789012 Not You? Call 18002586161'"
+adb shell "content query --uri content://sms/inbox --projection address" | grep -q VM-HDFCBK || fail "the test could not put a message in the inbox"
 open; see "City Pharmacy"; see "₹180"; tap "Not an expense"; see "Left out"
 
 step "cash by hand"

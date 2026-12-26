@@ -34,8 +34,8 @@ fun merchantKey(name: String): String =
  */
 private val WORDS: List<Pair<String, String>> = listOf(
     "groceries" to "instamart blinkit zepto bigbasket bbnow jiomart dmart avenuesupermart dunzo supermarket supermart kirana grocery groceries provision vegetable ratnadeep morestore naturesbasket freshtohome licious countrydelight milk dairy",
-    "cafe" to "chaayos chaipoint starbucks cafecoffeeday thirdwave bluetokai teastall teashop chai tea coffee juice",
-    "food" to "swiggy zomato eatsure dominos mcdelivery mcdonald burgerking subway behrouz faasos freshmenu restaurant biryani pizza bakery cafe kfc eatclub haldiram dhaba canteen tiffin foods kitchen sweets",
+    "cafe" to "cafe chaayos chaipoint starbucks cafecoffeeday thirdwave bluetokai teastall teashop chai tea coffee juice",
+    "food" to "swiggy zomato eatsure dominos mcdelivery mcdonald burgerking subway behrouz faasos freshmenu restaurant biryani pizza bakery kfc eatclub haldiram dhaba canteen tiffin foods kitchen sweets",
     "subscriptions" to "jiohotstar hotstar netflix spotify youtube primevideo appstore applecom googleplay googleone subscription zee5 sonyliv openai claude anthropic github",
     "education" to "byjus unacademy vedantu udemy coursera school college university tuition physicswallah",
     "fuel" to "indianoil hppetrol hpcl bpcl iocl fillingstation petrol fuel bharatpetroleum hindustanpetroleum",
