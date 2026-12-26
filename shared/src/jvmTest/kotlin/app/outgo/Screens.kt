@@ -104,14 +104,15 @@ class Screens {
             val s = OutgoState(db, scope, Pretend(access))
             runBlocking { s.world.first { it != null }; s.go() }
             val content: @Composable () -> Unit = { OutgoApp(s, today) }
-            ImageComposeScene(400 * 2, height * 2, Density(2f, scale), content = content).use { scene ->
+            val scene = ImageComposeScene(400 * 2, height * 2, Density(2f, scale), content = content)
+            try {
                 // Fonts load and animations run on the scene's clock, so give both real and drawn time.
                 for (f in 0..12) { scene.render(f * 120_000_000L); Thread.sleep(25) }
                 val png = scene.render(3_000_000_000L).encodeToData()!!.bytes
                 File("build/screens").mkdirs()
                 File("build/screens/$name.png").writeBytes(png)
                 assertTrue(png.size > 20_000, "$name looks blank")
-            }
+            } finally { scene.close() }
         } finally {
             scope.cancel()
             db.close()
